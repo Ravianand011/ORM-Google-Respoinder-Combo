@@ -1,0 +1,69 @@
+version: '3.8'
+
+services:
+  mongodb:
+    image: mongo:6
+    container_name: replyiq-mongodb
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: replyiq
+      MONGO_INITDB_ROOT_PASSWORD: replyiq_password
+      MONGO_INITDB_DATABASE: replyiq
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongodb_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: replyiq-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    command: redis-server --appendonly yes
+
+  backend:
+    build:
+      context: ..
+      dockerfile: apps/backend/Dockerfile.prod
+      target: production
+    container_name: replyiq-backend
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - DATABASE_URL=mongodb://replyiq:replyiq_password@mongodb:27017/replyiq
+      - REDIS_URL=redis://redis:6379
+      - JWT_SECRET=${JWT_SECRET:-replyiq_jwt_secret_change_me}
+      - ENCRYPTION_KEY=${ENCRYPTION_KEY:-replyiq_encryption_key_change_me}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ..
+      dockerfile: apps/web/Dockerfile
+    container_name: replyiq-frontend
+    ports:
+      - "80:80"
+    depends_on:
+      - backend
+
+volumes:
+  mongodb_data:
+  redis_data:
