@@ -48,27 +48,29 @@ import reviewRoutes from './routes/reviews.js';
 import notificationRoutes from './routes/notifications.js';
 import analyticsRoutes from './routes/analytics.js';
 import settingsRoutes from './routes/settings.js';
-
+import path from 'path';
 app.use('/api/auth', authRoutes);
 app.use('/api/profiles', profileRoutes);
 app.use('/api/reviews', reviewRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/analytics', analyticsRoutes);
 app.use('/api/settings', settingsRoutes);
+;
 
 // Health check
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
 
+
 // Start server
 const startServer = async () => {
   await connectDB();
-  app.listen(PORT, () => {
+  app.listen(Number(PORT), () => {
     console.log(`🚀 Server running on port ${PORT}`);
   });
 };
 
 startServer();
 
-export default app;
+// export default app;
