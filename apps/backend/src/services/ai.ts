@@ -1,8 +1,13 @@
-import Anthropic from '@anthropic-ai/sdk';
+let anthropicClient: any = null;
 
-const anthropic = new Anthropic({
-  apiKey: process.env.ANTHROPIC_API_KEY || ''
-});
+const getAnthropicClient = async () => {
+  if (anthropicClient) return anthropicClient;
+  const apiKey = process.env.ANTHROPIC_API_KEY || '';
+  if (!apiKey) return null;
+  const { default: Anthropic } = await import('@anthropic-ai/sdk');
+  anthropicClient = new Anthropic({ apiKey });
+  return anthropicClient;
+};
 
 export interface SentimentResult {
   sentiment: 'POSITIVE' | 'NEUTRAL' | 'NEGATIVE' | 'UNKNOWN';
@@ -12,6 +17,11 @@ export interface SentimentResult {
 
 export const analyzeSentiment = async (reviewText: string): Promise<SentimentResult> => {
   try {
+    const anthropic = await getAnthropicClient();
+    if (!anthropic) {
+      return { sentiment: 'UNKNOWN', score: 0, summary: '' };
+    }
+
     const truncatedText = reviewText.trim().substring(0, 2000);
     
     const message = await anthropic.messages.create({
@@ -49,6 +59,11 @@ export const generateResponse = async (
   sentiment: string
 ): Promise<ResponseResult> => {
   try {
+    const anthropic = await getAnthropicClient();
+    if (!anthropic) {
+      return { generatedText: '' };
+    }
+
     const truncatedText = reviewText.trim().substring(0, 2000);
     
     const message = await anthropic.messages.create({

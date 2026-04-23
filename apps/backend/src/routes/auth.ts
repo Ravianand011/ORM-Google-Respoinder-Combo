@@ -2,7 +2,7 @@ import { Router, Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
-import axios from 'axios';
+import https from 'https';
 import nodemailer from 'nodemailer';
 import { z } from 'zod';
 import { User, Organization } from '../models/index.js';
@@ -58,6 +58,63 @@ const getEmailTransporter = () => {
     port,
     secure: port === 465,
     auth: { user, pass }
+  });
+};
+
+const postFormUrlEncoded = async (url: string, data: Record<string, string>) => {
+  const body = new URLSearchParams(data).toString();
+  return new Promise<any>((resolve, reject) => {
+    const req = https.request(
+      url,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'Content-Length': Buffer.byteLength(body)
+        }
+      },
+      (res) => {
+        let raw = '';
+        res.on('data', (chunk) => (raw += chunk));
+        res.on('end', () => {
+          try {
+            resolve(JSON.parse(raw || '{}'));
+          } catch (err) {
+            reject(new Error(`Invalid JSON response from ${url}`));
+          }
+        });
+      }
+    );
+    req.on('error', reject);
+    req.write(body);
+    req.end();
+  });
+};
+
+const getJsonWithBearer = async (url: string, token: string) => {
+  return new Promise<any>((resolve, reject) => {
+    const req = https.request(
+      url,
+      {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${token}`
+        }
+      },
+      (res) => {
+        let raw = '';
+        res.on('data', (chunk) => (raw += chunk));
+        res.on('end', () => {
+          try {
+            resolve(JSON.parse(raw || '{}'));
+          } catch (err) {
+            reject(new Error(`Invalid JSON response from ${url}`));
+          }
+        });
+      }
+    );
+    req.on('error', reject);
+    req.end();
   });
 };
 
@@ -207,26 +264,23 @@ router.get('/google/callback', async (req: Request, res: Response) => {
       return res.status(400).send('Google OAuth not configured');
     }
 
-    const tokenResponse = await axios.post(
+    const tokenResponse = await postFormUrlEncoded(
       'https://oauth2.googleapis.com/token',
-      new URLSearchParams({
+      {
         code,
         client_id: clientId,
         client_secret: clientSecret,
         redirect_uri: redirectUri,
         grant_type: 'authorization_code'
-      }).toString(),
-      { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }
+      }
     );
 
-    const idToken = tokenResponse.data?.id_token as string | undefined;
+    const idToken = tokenResponse?.id_token as string | undefined;
     if (!idToken) return res.status(400).send('Google token exchange failed');
 
-    const userInfoResponse = await axios.get('https://www.googleapis.com/oauth2/v3/userinfo', {
-      headers: { Authorization: `Bearer ${tokenResponse.data.access_token}` }
-    });
-    const googleEmail = String(userInfoResponse.data?.email || '').toLowerCase();
-    const googleName = String(userInfoResponse.data?.name || 'ReplyIQ User');
+    const userInfo = await getJsonWithBearer('https://www.googleapis.com/oauth2/v3/userinfo', tokenResponse.access_token);
+    const googleEmail = String(userInfo?.email || '').toLowerCase();
+    const googleName = String(userInfo?.name || 'ReplyIQ User');
     if (!googleEmail) return res.status(400).send('Google email unavailable');
 
     let user = await User.findOne({ email: googleEmail });

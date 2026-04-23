@@ -1,4 +1,3 @@
-import axios from 'axios';
 import { decryptCredential } from '../../utils/encryption.js';
 
 export interface ReviewData {
@@ -14,10 +13,17 @@ export interface PortalAdapter {
   postResponse(credentials: any, externalReviewId: string, responseText: string): Promise<boolean>;
 }
 
+const getAxios = async () => {
+  // Lazy load axios to avoid startup memory spikes in constrained environments.
+  const axiosModule = await import('axios');
+  return axiosModule.default;
+};
+
 // Google My Business Adapter
 export class GoogleMyBusinessAdapter implements PortalAdapter {
   async fetchNewReviews(credentials: any, profileUrl?: string): Promise<ReviewData[]> {
     try {
+      const axios = await getAxios();
       const creds = decryptCredential(credentials) as any;
       const accessToken = creds?.accessToken;
       
@@ -50,6 +56,7 @@ export class GoogleMyBusinessAdapter implements PortalAdapter {
   
   async postResponse(credentials: any, externalReviewId: string, responseText: string): Promise<boolean> {
     try {
+      const axios = await getAxios();
       const creds = decryptCredential(credentials) as any;
       const accessToken = creds?.accessToken;
       
@@ -73,6 +80,7 @@ export class GoogleMyBusinessAdapter implements PortalAdapter {
 export class GoogleMapsAdapter implements PortalAdapter {
   async fetchNewReviews(credentials: any, profileUrl?: string): Promise<ReviewData[]> {
     try {
+      const axios = await getAxios();
       const creds = decryptCredential(credentials) as any;
       const apiKey = creds?.accessToken; // Use accessToken field for API key
       
@@ -121,6 +129,7 @@ export class GoogleMapsAdapter implements PortalAdapter {
 export class YelpAdapter implements PortalAdapter {
   async fetchNewReviews(credentials: any, profileUrl?: string): Promise<ReviewData[]> {
     try {
+      const axios = await getAxios();
       const creds = decryptCredential(credentials) as any;
       const apiKey = creds?.accessToken;
       

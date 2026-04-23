@@ -62,6 +62,19 @@ app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
 
+// Root health endpoint for hosting control panels
+app.get('/', (req, res) => {
+  res.status(200).json({
+    service: 'ReplyIQ Backend',
+    status: 'ok',
+    timestamp: new Date().toISOString()
+  });
+});
+
+app.get('/health', (req, res) => {
+  res.status(200).json({ status: 'ok', timestamp: new Date().toISOString() });
+});
+
 
 // Start server
 const startServer = async () => {
