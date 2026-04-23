@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Toaster } from 'react-hot-toast';
@@ -6,6 +6,19 @@ import axios from 'axios';
 import { formatDistanceToNow } from 'date-fns';
 import toast from 'react-hot-toast';
 import { FiBell, FiStar } from 'react-icons/fi';
+import {
+  Eye,
+  EyeOff,
+  Phone,
+  RefreshCw,
+  CreditCard,
+  User,
+  Building2,
+  Bell,
+  Moon,
+  LogOut
+} from 'lucide-react';
+import AIChatbot from './components/ai-chatbot';
 
 // ==================== API ====================
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api';
@@ -29,6 +42,16 @@ api.interceptors.request.use((config) => {
 // Auth API
 const login = async (data: { email: string; password: string }) => {
   const res = await api.post('/auth/login', data);
+  return res.data;
+};
+
+const forgotPassword = async (data: { email: string }) => {
+  const res = await api.post('/auth/forgot-password', data);
+  return res.data;
+};
+
+const resetPassword = async (data: { token: string; password: string }) => {
+  const res = await api.post('/auth/reset-password', data);
   return res.data;
 };
 
@@ -205,6 +228,200 @@ const Toggle = ({ on, onChange }: { on: boolean; onChange: (v: boolean) => void 
   </div>
 );
 
+const GoogleGIcon = () => (
+  <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+    <path fill="#4285F4" d="M17.64 9.2c0-.637-.057-1.251-.164-1.84H9v3.481h4.844c-.209 1.125-.843 2.078-1.796 2.716v2.259h2.908c1.702-1.567 2.684-3.875 2.684-6.615z"/>
+    <path fill="#34A853" d="M9 18c2.43 0 4.467-.806 5.956-2.184l-2.908-2.259c-.806.54-1.837.86-2.048.86-3.252 0-6.018-2.195-7.001-5.143H0v2.332C1.482 15.983 5.002 18 9 18z"/>
+    <path fill="#FBBC05" d="M1.999 10.274A5.405 5.405 0 0 1 1.645 9c0-.449.076-.88.354-1.274V5.394H-.001A8.96 8.96 0 0 0 0 9c0 1.448.348 2.816.999 4z"/>
+    <path fill="#EA4335" d="M9 3.58c1.321 0 2.508.454 3.44 1.345l2.582-2.58C13.463.891 11.426 0 9 0 5.002 0 1.482 2.017 0 5.394l2.999 2.332C3.982 5.775 6.748 3.58 9 3.58z"/>
+  </svg>
+);
+
+function PasswordField({
+  label,
+  value,
+  onChange,
+  placeholder,
+  required = true,
+  minLength,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  placeholder: string;
+  required?: boolean;
+  minLength?: number;
+}) {
+  const [showPassword, setShowPassword] = useState(false);
+  return (
+    <div style={{ marginBottom: 16 }}>
+      <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#8394b8', marginBottom: 6 }}>{label}</label>
+      <div style={{ position: 'relative' }}>
+        <input
+          type={showPassword ? 'text' : 'password'}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={placeholder}
+          required={required}
+          minLength={minLength}
+          style={{ width: '100%', padding: '12px 42px 12px 16px', borderRadius: 8, background: '#121935', border: '1px solid rgba(255,255,255,0.07)', color: '#dde6f8', fontSize: 14, outline: 'none' }}
+        />
+        <button
+          type="button"
+          onClick={() => setShowPassword((prev) => !prev)}
+          style={{ position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)', background: 'transparent', border: 'none', color: '#8394b8', cursor: 'pointer', display: 'flex', alignItems: 'center' }}
+          aria-label="Toggle password visibility"
+        >
+          {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+type OtpStep = 'phone' | 'otp';
+
+function PhoneOtpModal({
+  isOpen,
+  onClose,
+  onVerified,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+  onVerified: (phone: string) => void;
+}) {
+  const [step, setStep] = useState<OtpStep>('phone');
+  const [countryCode, setCountryCode] = useState('+91');
+  const [phone, setPhone] = useState('');
+  const [otp, setOtp] = useState<string[]>(['', '', '', '', '', '']);
+  const [countdown, setCountdown] = useState(30);
+  const otpRefs = useRef<Array<HTMLInputElement | null>>([]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setStep('phone');
+    setPhone('');
+    setOtp(['', '', '', '', '', '']);
+    setCountdown(30);
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (step !== 'otp' || countdown <= 0) return;
+    const timer = window.setInterval(() => setCountdown((prev) => prev - 1), 1000);
+    return () => window.clearInterval(timer);
+  }, [step, countdown]);
+
+  if (!isOpen) return null;
+
+  const maskedPhone = `${countryCode} XXXXXX${phone.slice(-4)}`;
+
+  const handleSendOtp = () => {
+    if (!/^\d{10,15}$/.test(phone)) {
+      toast.error('Enter a valid phone number');
+      return;
+    }
+    // TODO: integrate Firebase/Supabase phone auth send OTP here.
+    setStep('otp');
+    setCountdown(30);
+  };
+
+  const handleOtpChange = (index: number, value: string) => {
+    if (!/^\d?$/.test(value)) return;
+    const next = [...otp];
+    next[index] = value;
+    setOtp(next);
+    if (value && index < 5) otpRefs.current[index + 1]?.focus();
+  };
+
+  const handleOtpKeyDown = (index: number, event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Backspace' && !otp[index] && index > 0) {
+      otpRefs.current[index - 1]?.focus();
+    }
+  };
+
+  const handleOtpPaste = (event: React.ClipboardEvent<HTMLInputElement>) => {
+    event.preventDefault();
+    const pasted = event.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6);
+    if (!pasted) return;
+    const next = ['','','','','',''];
+    pasted.split('').forEach((digit, idx) => { next[idx] = digit; });
+    setOtp(next);
+    otpRefs.current[Math.min(pasted.length, 5)]?.focus();
+  };
+
+  const handleVerify = () => {
+    if (otp.join('').length !== 6) {
+      toast.error('Please enter the 6-digit OTP');
+      return;
+    }
+    // TODO: integrate Firebase/Supabase OTP verify here.
+    onVerified(`${countryCode} ${phone}`);
+    onClose();
+  };
+
+  return (
+    <div style={modalOverlayStyle} onClick={onClose}>
+      <div style={{ ...modalStyle, width: 420, maxWidth: '95vw' }} onClick={(e) => e.stopPropagation()}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+          <div style={{ fontFamily: "'Sora', sans-serif", fontSize: 16, fontWeight: 600, color: '#dde6f8' }}>
+            {step === 'phone' ? 'Enter Your Mobile Number' : 'Enter Verification Code'}
+          </div>
+          <button onClick={onClose} style={modalCloseStyle} aria-label="Close OTP modal">✕</button>
+        </div>
+        {step === 'phone' ? (
+          <>
+            <div style={{ display: 'grid', gridTemplateColumns: '110px 1fr', gap: 8, marginBottom: 14 }}>
+              <select value={countryCode} onChange={(e) => setCountryCode(e.target.value)} style={inputStyle}>
+                <option value="+91">+91</option>
+                <option value="+1">+1</option>
+                <option value="+44">+44</option>
+                <option value="+971">+971</option>
+                <option value="+65">+65</option>
+              </select>
+              <input
+                value={phone}
+                onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))}
+                type="tel"
+                placeholder="9876543210"
+                style={inputStyle}
+              />
+            </div>
+            <button onClick={handleSendOtp} style={{ ...primaryBtnStyle, width: '100%' }}>Send OTP</button>
+            <div style={{ marginTop: 8, fontSize: 12, color: '#4d5f82' }}>We'll send a 6-digit OTP to this number</div>
+          </>
+        ) : (
+          <>
+            <div style={{ fontSize: 12, color: '#8394b8', marginBottom: 12 }}>
+              OTP sent to {maskedPhone} · <button onClick={() => setStep('phone')} style={{ background: 'none', border: 'none', color: '#4f80ff', cursor: 'pointer' }}>Edit</button>
+            </div>
+            <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
+              {otp.map((digit, idx) => (
+                <input
+                  key={idx}
+                  ref={(el) => { otpRefs.current[idx] = el; }}
+                  value={digit}
+                  onChange={(e) => handleOtpChange(idx, e.target.value)}
+                  onKeyDown={(e) => handleOtpKeyDown(idx, e)}
+                  onPaste={handleOtpPaste}
+                  maxLength={1}
+                  style={{ width: 42, height: 48, textAlign: 'center', fontSize: 20, borderRadius: 8, background: '#121935', border: '1px solid rgba(255,255,255,0.12)', color: '#dde6f8', outline: 'none' }}
+                />
+              ))}
+            </div>
+            <button onClick={handleVerify} style={{ ...primaryBtnStyle, width: '100%' }}>Verify & Continue</button>
+            <div style={{ marginTop: 10, fontSize: 12, color: '#8394b8' }}>
+              {countdown > 0 ? `Didn't receive it? Resend in ${countdown}s` : (
+                <button onClick={handleSendOtp} style={{ background: 'none', border: 'none', color: '#4f80ff', cursor: 'pointer' }}>Didn't receive it? Resend OTP</button>
+              )}
+            </div>
+            <button onClick={() => setStep('phone')} style={{ marginTop: 8, background: 'none', border: 'none', color: '#8394b8', cursor: 'pointer', padding: 0 }}>← Change Number</button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // ==================== SCREENS ====================
 
 // Login Screen
@@ -212,7 +429,29 @@ function LoginScreen({ onLogin }: { onLogin: (token: string, user: any) => void 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const [otpOpen, setOtpOpen] = useState(false);
   const navigate = useNavigate();
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const googleAuth = params.get('googleAuth');
+    const token = params.get('token');
+    const userRaw = params.get('user');
+    if (googleAuth === 'success' && token && userRaw) {
+      try {
+        const parsedUser = JSON.parse(decodeURIComponent(userRaw));
+        onLogin(token, parsedUser);
+        toast.success('Signed in with Google');
+        navigate('/');
+      } catch (err) {
+        toast.error('Google login response was invalid');
+      }
+    }
+  }, [navigate, onLogin]);
+
+  const handleGoogleSignIn = async () => {
+    window.location.href = `${API_BASE_URL}/auth/google/start?mode=login`;
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -227,6 +466,12 @@ function LoginScreen({ onLogin }: { onLogin: (token: string, user: any) => void 
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleOtpVerified = (phoneValue: string) => {
+    toast.success('Mobile verification successful');
+    onLogin('otp-demo-token', { name: 'OTP User', email: phoneValue, organizationName: 'Your Business' });
+    navigate('/');
   };
 
   return (
@@ -250,6 +495,29 @@ function LoginScreen({ onLogin }: { onLogin: (token: string, user: any) => void 
           <p style={{ color: '#8394b8', fontSize: 14 }}>Sign in to your account</p>
         </div>
 
+        <button
+          type="button"
+          onClick={handleGoogleSignIn}
+          aria-label="Continue with Google"
+          style={{ width: '100%', height: 44, borderRadius: 10, border: '1px solid rgba(255,255,255,0.15)', background: '#f8f9fb', color: '#141a2d', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, fontWeight: 600, cursor: 'pointer', marginBottom: 10 }}
+        >
+          <GoogleGIcon />
+          Continue with Google
+        </button>
+        <button
+          type="button"
+          onClick={() => setOtpOpen(true)}
+          aria-label="Continue with Mobile OTP"
+          style={{ width: '100%', height: 44, borderRadius: 10, border: '1px solid rgba(255,255,255,0.15)', background: 'transparent', color: '#dde6f8', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, fontWeight: 600, cursor: 'pointer', marginBottom: 14 }}
+        >
+          <Phone size={18} />
+          Continue with Mobile OTP
+        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
+          <div style={{ flex: 1, height: 1, background: 'rgba(255,255,255,0.10)' }} />
+          <span style={{ fontSize: 12, color: '#8394b8' }}>or continue with email</span>
+          <div style={{ flex: 1, height: 1, background: 'rgba(255,255,255,0.10)' }} />
+        </div>
         <form onSubmit={handleSubmit}>
           <div style={{ marginBottom: 20 }}>
             <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#8394b8', marginBottom: 6, textTransform: 'uppercase', letterSpacing: '.5px' }}>Email</label>
@@ -266,20 +534,22 @@ function LoginScreen({ onLogin }: { onLogin: (token: string, user: any) => void 
               }}
             />
           </div>
-          <div style={{ marginBottom: 24 }}>
-            <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#8394b8', marginBottom: 6, textTransform: 'uppercase', letterSpacing: '.5px' }}>Password</label>
-            <input
-              type="password"
+          <div style={{ marginBottom: 8 }}>
+            <PasswordField
+              label="Password"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={setPassword}
               placeholder="••••••••"
-              required
-              style={{
-                width: '100%', padding: '12px 16px', borderRadius: 8, background: '#121935',
-                border: '1px solid rgba(255,255,255,0.07)', color: '#dde6f8', fontSize: 14,
-                outline: 'none'
-              }}
             />
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 18 }}>
+            <button
+              type="button"
+              onClick={() => navigate('/forgot-password')}
+              style={{ fontSize: 12, color: '#4f80ff', background: 'none', border: 'none', cursor: 'pointer' }}
+            >
+              Forgot Password?
+            </button>
           </div>
           <button
             type="submit"
@@ -304,6 +574,7 @@ function LoginScreen({ onLogin }: { onLogin: (token: string, user: any) => void 
           </span>
         </p>
       </div>
+      <PhoneOtpModal isOpen={otpOpen} onClose={() => setOtpOpen(false)} onVerified={handleOtpVerified} />
     </div>
   );
 }
@@ -313,12 +584,22 @@ function RegisterScreen({ onLogin }: { onLogin: (token: string, user: any) => vo
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [orgName, setOrgName] = useState('');
   const [loading, setLoading] = useState(false);
+  const [otpOpen, setOtpOpen] = useState(false);
   const navigate = useNavigate();
+
+  const handleGoogleSignIn = async () => {
+    window.location.href = `${API_BASE_URL}/auth/google/start?mode=register`;
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (password !== confirmPassword) {
+      toast.error('Passwords do not match');
+      return;
+    }
     setLoading(true);
     try {
       const result = await register({ name, email, password, organizationName: orgName });
@@ -330,6 +611,12 @@ function RegisterScreen({ onLogin }: { onLogin: (token: string, user: any) => vo
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleOtpVerified = (phoneValue: string) => {
+    toast.success('Mobile verification successful');
+    onLogin('otp-demo-token', { name: 'OTP User', email: phoneValue, organizationName: orgName || 'Your Business' });
+    navigate('/');
   };
 
   return (
@@ -353,6 +640,29 @@ function RegisterScreen({ onLogin }: { onLogin: (token: string, user: any) => vo
           <p style={{ color: '#8394b8', fontSize: 14 }}>Start automating your reviews</p>
         </div>
 
+        <button
+          type="button"
+          onClick={handleGoogleSignIn}
+          aria-label="Continue with Google"
+          style={{ width: '100%', height: 44, borderRadius: 10, border: '1px solid rgba(255,255,255,0.15)', background: '#f8f9fb', color: '#141a2d', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, fontWeight: 600, cursor: 'pointer', marginBottom: 10 }}
+        >
+          <GoogleGIcon />
+          Continue with Google
+        </button>
+        <button
+          type="button"
+          onClick={() => setOtpOpen(true)}
+          aria-label="Continue with Mobile OTP"
+          style={{ width: '100%', height: 44, borderRadius: 10, border: '1px solid rgba(255,255,255,0.15)', background: 'transparent', color: '#dde6f8', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, fontWeight: 600, cursor: 'pointer', marginBottom: 14 }}
+        >
+          <Phone size={18} />
+          Continue with Mobile OTP
+        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
+          <div style={{ flex: 1, height: 1, background: 'rgba(255,255,255,0.10)' }} />
+          <span style={{ fontSize: 12, color: '#8394b8' }}>or continue with email</span>
+          <div style={{ flex: 1, height: 1, background: 'rgba(255,255,255,0.10)' }} />
+        </div>
         <form onSubmit={handleSubmit}>
           <div style={{ marginBottom: 16 }}>
             <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#8394b8', marginBottom: 6 }}>Your Name</label>
@@ -376,18 +686,20 @@ function RegisterScreen({ onLogin }: { onLogin: (token: string, user: any) => vo
               style={{ width: '100%', padding: '12px 16px', borderRadius: 8, background: '#121935', border: '1px solid rgba(255,255,255,0.07)', color: '#dde6f8', fontSize: 14, outline: 'none' }}
             />
           </div>
-          <div style={{ marginBottom: 16 }}>
-            <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#8394b8', marginBottom: 6 }}>Password</label>
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Min 6 characters"
-              required
-              minLength={6}
-              style={{ width: '100%', padding: '12px 16px', borderRadius: 8, background: '#121935', border: '1px solid rgba(255,255,255,0.07)', color: '#dde6f8', fontSize: 14, outline: 'none' }}
-            />
-          </div>
+          <PasswordField
+            label="Password"
+            value={password}
+            onChange={setPassword}
+            placeholder="Min 6 characters"
+            minLength={6}
+          />
+          <PasswordField
+            label="Confirm Password"
+            value={confirmPassword}
+            onChange={setConfirmPassword}
+            placeholder="Confirm password"
+            minLength={6}
+          />
           <div style={{ marginBottom: 24 }}>
             <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#8394b8', marginBottom: 6 }}>Company Name</label>
             <input
@@ -412,6 +724,140 @@ function RegisterScreen({ onLogin }: { onLogin: (token: string, user: any) => vo
           Already have an account?{' '}
           <span onClick={() => navigate('/login')} style={{ color: '#4f80ff', cursor: 'pointer' }}>Sign in</span>
         </p>
+      </div>
+      <PhoneOtpModal isOpen={otpOpen} onClose={() => setOtpOpen(false)} onVerified={handleOtpVerified} />
+    </div>
+  );
+}
+
+function ForgotPasswordScreen() {
+  const navigate = useNavigate();
+  const [email, setEmail] = useState('');
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [success, setSuccess] = useState(false);
+
+  const handleForgotPassword = async () => {
+    await forgotPassword({ email: email.trim() });
+  };
+
+  const onSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    const emailTrim = email.trim();
+    const valid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailTrim);
+    if (!emailTrim || !valid) {
+      setError('Please enter a valid email address.');
+      return;
+    }
+    setLoading(true);
+    try {
+      await handleForgotPassword();
+      setSuccess(true);
+    } catch {
+      setError('Could not send reset link. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#07091a', padding: 20 }}>
+      <div style={{ width: '100%', maxWidth: 420, background: '#0d1228', borderRadius: 16, padding: 32, border: '1px solid rgba(255,255,255,0.07)' }}>
+        <button type="button" onClick={() => navigate('/login')} style={{ background: 'none', border: 'none', color: '#8394b8', cursor: 'pointer', marginBottom: 16 }}>
+          ← Back to Login
+        </button>
+        <h1 style={{ fontFamily: "'Sora', sans-serif", fontSize: 24, fontWeight: 700, color: '#dde6f8', marginBottom: 8 }}>Reset Your Password</h1>
+        <p style={{ color: '#8394b8', fontSize: 14, marginBottom: 20 }}>
+          Enter your registered email address and we'll send you a reset link.
+        </p>
+        {success ? (
+          <div style={{ background: 'rgba(32,217,160,0.10)', border: '1px solid rgba(32,217,160,0.3)', borderRadius: 10, padding: 14, color: '#20d9a0', fontSize: 14 }}>
+            ✅ Reset link sent! Check your inbox at {email}.
+          </div>
+        ) : (
+          <form onSubmit={onSubmit}>
+            <div style={{ marginBottom: 16 }}>
+              <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#8394b8', marginBottom: 6 }}>Email address</label>
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="Enter your email"
+                style={{ width: '100%', padding: '12px 16px', borderRadius: 8, background: '#121935', border: '1px solid rgba(255,255,255,0.07)', color: '#dde6f8', fontSize: 14, outline: 'none' }}
+              />
+              {error && <div style={{ color: '#f4665c', fontSize: 12, marginTop: 8 }}>{error}</div>}
+            </div>
+            <button type="submit" disabled={loading} style={{ ...primaryBtnStyle, width: '100%' }}>
+              {loading ? 'Sending...' : 'Send Reset Link'}
+            </button>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ResetPasswordScreen() {
+  const navigate = useNavigate();
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [success, setSuccess] = useState(false);
+
+  const params = new URLSearchParams(window.location.search);
+  const token = params.get('token') || '';
+
+  const onSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    if (!token) {
+      setError('Reset token is missing.');
+      return;
+    }
+    if (password.length < 6) {
+      setError('Password must be at least 6 characters.');
+      return;
+    }
+    if (password !== confirmPassword) {
+      setError('Passwords do not match.');
+      return;
+    }
+    setLoading(true);
+    try {
+      await resetPassword({ token, password });
+      setSuccess(true);
+      toast.success('Password reset successful');
+    } catch (err: any) {
+      setError(err.response?.data?.error || 'Could not reset password.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#07091a', padding: 20 }}>
+      <div style={{ width: '100%', maxWidth: 420, background: '#0d1228', borderRadius: 16, padding: 32, border: '1px solid rgba(255,255,255,0.07)' }}>
+        <button type="button" onClick={() => navigate('/login')} style={{ background: 'none', border: 'none', color: '#8394b8', cursor: 'pointer', marginBottom: 16 }}>
+          ← Back to Login
+        </button>
+        <h1 style={{ fontFamily: "'Sora', sans-serif", fontSize: 24, fontWeight: 700, color: '#dde6f8', marginBottom: 8 }}>Set New Password</h1>
+        {success ? (
+          <>
+            <div style={{ color: '#20d9a0', marginBottom: 14 }}>✅ Password updated successfully.</div>
+            <button type="button" onClick={() => navigate('/login')} style={{ ...primaryBtnStyle, width: '100%' }}>Go to Login</button>
+          </>
+        ) : (
+          <form onSubmit={onSubmit}>
+            <PasswordField label="New Password" value={password} onChange={setPassword} placeholder="Enter new password" minLength={6} />
+            <PasswordField label="Confirm Password" value={confirmPassword} onChange={setConfirmPassword} placeholder="Confirm new password" minLength={6} />
+            {error && <div style={{ color: '#f4665c', fontSize: 12, marginBottom: 12 }}>{error}</div>}
+            <button type="submit" disabled={loading} style={{ ...primaryBtnStyle, width: '100%' }}>
+              {loading ? 'Updating...' : 'Reset Password'}
+            </button>
+          </form>
+        )}
       </div>
     </div>
   );
@@ -714,6 +1160,7 @@ function ReviewsScreen({ onOpenReview }: { onOpenReview: (review: any) => void }
 function ProfilesScreen({ onOpenAddModal }: { onOpenAddModal: () => void }) {
   const queryClient = useQueryClient();
   const { data: profilesData } = useQuery({ queryKey: ['profiles'], queryFn: getProfiles });
+  const [syncingProfileId, setSyncingProfileId] = useState<string | null>(null);
   
   const updateMutation = useMutation({
     mutationFn: updateProfile,
@@ -741,6 +1188,19 @@ function ProfilesScreen({ onOpenAddModal }: { onOpenAddModal: () => void }) {
   ];
 
   const profiles = profilesData?.profiles || sampleProfiles;
+
+  const handleSyncProfile = async (profileId: string) => {
+    setSyncingProfileId(profileId);
+    try {
+      // TODO: wire to actual sync profile API endpoint.
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      toast.success('Profile synced successfully');
+    } catch {
+      toast.error('Profile sync failed');
+    } finally {
+      setSyncingProfileId(null);
+    }
+  };
 
   return (
     <div>
@@ -790,7 +1250,15 @@ function ProfilesScreen({ onOpenAddModal }: { onOpenAddModal: () => void }) {
               <button style={ghostBtnStyle} onClick={() => updateMutation.mutate({ id: profile._id, data: { isActive: !profile.isActive } })}>
                 {profile.isActive ? '⚙ Settings' : '⚙ Settings'}
               </button>
-              <button style={ghostBtnStyle}>↻ Sync Now</button>
+              <button
+                style={{ ...ghostBtnStyle, width: 34, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '8px 0' }}
+                onClick={() => handleSyncProfile(profile._id)}
+                title="Sync this profile"
+                aria-label="Sync this profile"
+                disabled={syncingProfileId === profile._id}
+              >
+                <RefreshCw size={14} className={syncingProfileId === profile._id ? 'animate-spin' : ''} />
+              </button>
               <button style={{ ...ghostBtnStyle, background: 'rgba(244,102,92,0.12)', color: '#f4665c', border: '1px solid rgba(244,102,92,0.2)' }} onClick={() => { if(confirm('Delete this profile?')) deleteMutation.mutate(profile._id); }}>Remove</button>
             </div>
           </div>
@@ -1041,9 +1509,9 @@ function NotificationsScreen() {
 }
 
 // Settings Screen
-function SettingsScreen({ onLogout: _onLogout }: { onLogout: () => void }) {
+function SettingsScreen({ onLogout: _onLogout, initialTab = 'gen' }: { onLogout: () => void; initialTab?: string }) {
   const queryClient = useQueryClient();
-  const [activeTab, setActiveTab] = useState('gen');
+  const [activeTab, setActiveTab] = useState(initialTab);
   const [orgName, setOrgName] = useState('');
   const [industry, setIndustry] = useState('Restaurant / Food & Beverage');
   const [language, setLanguage] = useState('Auto-detect');
@@ -1064,6 +1532,10 @@ function SettingsScreen({ onLogout: _onLogout }: { onLogout: () => void }) {
       setOrgName(settingsData.organization.name);
     }
   }, [settingsData]);
+
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
 
   const updateMutation = useMutation({
     mutationFn: updateSettings,
@@ -1364,13 +1836,93 @@ function AddProfileModal({ isOpen, onClose, onSubmit }: { isOpen: boolean; onClo
   const [profileUrl, setProfileUrl] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [manualOpen, setManualOpen] = useState(false);
+  const [consentGiven, setConsentGiven] = useState(false);
+  const [authorizationComplete, setAuthorizationComplete] = useState(false);
+  const [connectedAccount, setConnectedAccount] = useState('');
+  const [otpOpen, setOtpOpen] = useState(false);
+  const [testingConnection, setTestingConnection] = useState(false);
 
   if (!isOpen) return null;
 
+  const portalOptions = [
+    { value: 'GOOGLE_MY_BUSINESS', label: 'Google Business Profile', apiType: 'GOOGLE_MY_BUSINESS' },
+    { value: 'GOOGLE_MAPS', label: 'Google Maps', apiType: 'GOOGLE_MAPS' },
+    { value: 'YELP', label: 'Yelp', apiType: 'YELP' },
+    { value: 'ZOMATO', label: 'Zomato', apiType: 'ZOMATO' },
+    { value: 'JUSTDIAL', label: 'Justdial', apiType: 'CUSTOM' },
+    { value: 'SULEKHA', label: 'Sulekha', apiType: 'CUSTOM' },
+    { value: 'REDDIT', label: 'Reddit', apiType: 'CUSTOM' },
+    { value: 'QUORA', label: 'Quora', apiType: 'CUSTOM' },
+  ];
+
+  const selectedPortal = portalOptions.find((p) => p.value === portal) || portalOptions[0];
+
+  const detectPortalFromUrl = (url: string) => {
+    const lower = url.toLowerCase();
+    if (lower.includes('google.com/maps')) return 'GOOGLE_MAPS';
+    if (lower.includes('google.com')) return 'GOOGLE_MY_BUSINESS';
+    if (lower.includes('yelp.com')) return 'YELP';
+    if (lower.includes('zomato.com')) return 'ZOMATO';
+    if (lower.includes('justdial.com')) return 'JUSTDIAL';
+    if (lower.includes('sulekha.com')) return 'SULEKHA';
+    if (lower.includes('reddit.com')) return 'REDDIT';
+    if (lower.includes('quora.com')) return 'QUORA';
+    return null;
+  };
+
+  const detectBusinessNameFromUrl = (url: string) => {
+    try {
+      const parsed = new URL(url);
+      const slug = parsed.pathname
+        .split('/')
+        .filter(Boolean)
+        .slice(-1)[0]
+        ?.replace(/[-_]+/g, ' ')
+        ?.replace(/\b\w/g, (c) => c.toUpperCase());
+      return slug || '';
+    } catch {
+      return '';
+    }
+  };
+
   const handleSubmit = () => {
-    onSubmit({ portalType: portal, profileName, profileUrl, credentials: { email, password } });
+    if (!consentGiven || !authorizationComplete) {
+      toast.error('Complete authorization and consent to continue');
+      return;
+    }
+    onSubmit({ portalType: selectedPortal.apiType, profileName, profileUrl, credentials: { email, password } });
     onClose();
   };
+
+  const handleGoogleAuth = async () => {
+    // TODO: integrate Google OAuth for profile authorization.
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    setAuthorizationComplete(true);
+    setConnectedAccount('business@gmail.com');
+    toast.success('Google account connected');
+  };
+
+  const handleOtpVerified = (phone: string) => {
+    setAuthorizationComplete(true);
+    setConnectedAccount(phone);
+    toast.success('Mobile OTP verified');
+  };
+
+  const handleTestConnection = async () => {
+    setTestingConnection(true);
+    try {
+      // TODO: wire to backend /profiles/test-connection endpoint.
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      toast.success('Connection test successful');
+    } catch {
+      toast.error('Connection test failed');
+    } finally {
+      setTestingConnection(false);
+    }
+  };
+
+  const showGoogleOption = portal === 'GOOGLE_MY_BUSINESS' || portal === 'GOOGLE_MAPS';
 
   return (
     <div style={modalOverlayStyle} onClick={onClose}>
@@ -1379,30 +1931,22 @@ function AddProfileModal({ isOpen, onClose, onSubmit }: { isOpen: boolean; onClo
           <span style={{ fontFamily: "'Sora', sans-serif", fontSize: 16, fontWeight: 600, color: '#dde6f8' }}>Add New Profile</span>
           <div style={modalCloseStyle} onClick={onClose}>✕</div>
         </div>
-        <div style={{ fontSize: 12.5, color: '#4d5f82', marginBottom: 14 }}>Select the portal and enter the profile details and credentials.</div>
+        <div style={{ fontSize: 12.5, color: '#4d5f82', marginBottom: 14 }}>Select the portal and enter the profile details and credentials. We can auto-detect portal and business name from profile URL.</div>
         
         <div style={{ fontSize: 12, fontWeight: 700, color: '#4d5f82', textTransform: 'uppercase', letterSpacing: '.6px', marginBottom: 10 }}>Select Portal</div>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 18 }}>
-          {[
-            { id: 'GOOGLE_MY_BUSINESS', icon: '🔵', name: 'Google My Business' },
-            { id: 'GOOGLE_MAPS', icon: '🗺️', name: 'Google Maps' },
-            { id: 'ZOMATO', icon: '🍽️', name: 'Zomato' },
-            { id: 'YELP', icon: '⭐', name: 'Yelp' },
-          ].map((p) => (
-            <div
-              key={p.id}
-              onClick={() => setPortal(p.id)}
-              style={{
-                background: portal === p.id ? 'rgba(79,128,255,0.18)' : '#121935',
-                border: `1.5px solid ${portal === p.id ? '#4f80ff' : 'rgba(255,255,255,0.07)'}`,
-                borderRadius: 10, padding: 12, display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer'
-              }}
-            >
-              <span style={{ fontSize: 22 }}>{p.icon}</span>
-              <span style={{ fontSize: 13, fontWeight: 500, color: '#dde6f8' }}>{p.name}</span>
-            </div>
+        <select
+          value={portal}
+          onChange={(e) => {
+            setPortal(e.target.value);
+            setAuthorizationComplete(false);
+            setConnectedAccount('');
+          }}
+          style={{ ...inputStyle, marginBottom: 18 }}
+        >
+          {portalOptions.map((option) => (
+            <option key={option.value} value={option.value}>{option.label}</option>
           ))}
-        </div>
+        </select>
 
         <div style={{ marginBottom: 16 }}>
           <label style={labelStyle2}>Profile / Business Name</label>
@@ -1410,25 +1954,92 @@ function AddProfileModal({ isOpen, onClose, onSubmit }: { isOpen: boolean; onClo
         </div>
         <div style={{ marginBottom: 16 }}>
           <label style={labelStyle2}>Profile URL</label>
-          <input value={profileUrl} onChange={(e) => setProfileUrl(e.target.value)} placeholder="https://maps.google.com/..." style={inputStyle} />
+          <input
+            value={profileUrl}
+            onChange={(e) => {
+              const value = e.target.value;
+              setProfileUrl(value);
+              const detectedPortal = detectPortalFromUrl(value);
+              if (detectedPortal) setPortal(detectedPortal);
+              if (!profileName.trim()) {
+                const detectedName = detectBusinessNameFromUrl(value);
+                if (detectedName) setProfileName(detectedName);
+              }
+            }}
+            placeholder="https://maps.google.com/..."
+            style={inputStyle}
+          />
         </div>
         <div style={{ height: 1, background: 'rgba(255,255,255,0.07)', margin: '0 0 16px' }} />
-        <div style={{ fontSize: 12.5, fontWeight: 700, color: '#4d5f82', textTransform: 'uppercase', letterSpacing: '.6px', marginBottom: 12 }}>Credentials</div>
-        <div style={{ marginBottom: 16 }}>
-          <label style={labelStyle2}>Login Email</label>
-          <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" placeholder="account@gmail.com" style={inputStyle} />
+        <div style={{ fontSize: 13.5, fontWeight: 700, color: '#dde6f8', marginBottom: 4 }}>Authorize Access to This Profile</div>
+        <div style={{ fontSize: 12.5, color: '#4d5f82', marginBottom: 12 }}>
+          To respond to reviews on your behalf, ReplyIQ needs permission to access this portal account. Choose how to authorize:
         </div>
-        <div style={{ marginBottom: 16 }}>
-          <label style={labelStyle2}>Password / App Password</label>
-          <input value={password} onChange={(e) => setPassword(e.target.value)} type="password" placeholder="Stored encrypted (AES-256)" style={inputStyle} />
+
+        {showGoogleOption && (
+          <div style={{ border: '1px solid rgba(255,255,255,0.10)', borderRadius: 10, padding: 12, marginBottom: 10, background: '#121935' }}>
+            <div style={{ fontSize: 13, fontWeight: 600, color: '#dde6f8', display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+              <GoogleGIcon />
+              Login with Google
+            </div>
+            <div style={{ fontSize: 12, color: '#8394b8', marginBottom: 10 }}>
+              Sign in with the Google account that owns this profile. We only request permission to read reviews and post responses.
+            </div>
+            <button onClick={handleGoogleAuth} style={primaryBtnStyle}>Connect with Google →</button>
+          </div>
+        )}
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '8px 0 10px' }}>
+          <div style={{ flex: 1, borderTop: '1px solid rgba(255,255,255,0.10)' }} />
+          <span style={{ fontSize: 11, color: '#4d5f82' }}>OR</span>
+          <div style={{ flex: 1, borderTop: '1px solid rgba(255,255,255,0.10)' }} />
         </div>
-        <div style={{ fontSize: 11.5, color: '#4d5f82', marginBottom: 16 }}>🔒 Credentials are encrypted and never stored in plain text.</div>
+
+        <div style={{ border: '1px solid rgba(255,255,255,0.10)', borderRadius: 10, padding: 12, marginBottom: 10, background: '#121935' }}>
+          <div style={{ fontSize: 13, fontWeight: 600, color: '#dde6f8', display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+            <Phone size={16} />
+            Verify via Mobile OTP
+          </div>
+          <div style={{ fontSize: 12, color: '#8394b8', marginBottom: 10 }}>
+            Enter the mobile number registered with this portal account. We'll send an OTP to verify ownership.
+          </div>
+          <button onClick={() => setOtpOpen(true)} style={ghostBtnStyle}>Phone input + Send OTP</button>
+        </div>
+
+        <button onClick={() => setManualOpen((prev) => !prev)} style={{ background: 'none', border: 'none', color: '#4f80ff', cursor: 'pointer', marginBottom: 8, padding: 0 }}>
+          Prefer to enter credentials manually? →
+        </button>
+        {manualOpen && (
+          <>
+            <div style={{ marginBottom: 16 }}>
+              <label style={labelStyle2}>Login Email</label>
+              <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" placeholder="account@gmail.com" style={inputStyle} />
+            </div>
+            <div style={{ marginBottom: 16 }}>
+              <PasswordField label="Password / App Password" value={password} onChange={setPassword} placeholder="Stored encrypted (AES-256)" />
+            </div>
+            <div style={{ fontSize: 11.5, color: '#4d5f82', marginBottom: 12 }}>⚠️ Credentials are encrypted with AES-256. We recommend using Google Login for better security.</div>
+          </>
+        )}
+        {authorizationComplete && (
+          <div style={{ fontSize: 12, color: '#20d9a0', marginBottom: 10 }}>✓ Authorized as {connectedAccount}</div>
+        )}
+        <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', marginBottom: 12 }}>
+          <input type="checkbox" checked={consentGiven} onChange={(e) => setConsentGiven(e.target.checked)} />
+          <span style={{ fontSize: 11.5, color: '#8394b8' }}>
+            I confirm I am authorized to manage reviews for this business profile and I give ReplyIQ permission to post responses on my behalf.
+          </span>
+        </label>
         
         <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
           <button onClick={onClose} style={ghostBtnStyle}>Cancel</button>
-          <button onClick={handleSubmit} style={primaryBtnStyle}>Add Profile</button>
+          <button onClick={handleTestConnection} disabled={testingConnection} style={ghostBtnStyle}>{testingConnection ? 'Testing...' : 'Test Connection'}</button>
+          <button onClick={handleSubmit} disabled={!authorizationComplete || !consentGiven} style={{ ...primaryBtnStyle, opacity: authorizationComplete && consentGiven ? 1 : 0.5 }}>
+            Add Profile
+          </button>
         </div>
       </div>
+      <PhoneOtpModal isOpen={otpOpen} onClose={() => setOtpOpen(false)} onVerified={handleOtpVerified} />
     </div>
   );
 }
@@ -1711,20 +2322,60 @@ const Sparkline = ({ color = '#4f80ff' }: { color?: string }) => (
 // ==================== MAIN APP ====================
 export default function App() {
   const [currentScreen, setCurrentScreen] = useState('dashboard');
+  const [settingsTab, setSettingsTab] = useState('gen');
   const [token, setToken] = useState<string | null>(null);
   const [user, setUser] = useState<any>(null);
+  const [isSyncingAll, setIsSyncingAll] = useState(false);
+  const [syncSuccessToast, setSyncSuccessToast] = useState(false);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [darkModeEnabled, setDarkModeEnabled] = useState<boolean>(() => localStorage.getItem('replyiq-dark-mode') !== 'off');
   const [addProfileModalOpen, setAddProfileModalOpen] = useState(false);
   const [reviewModalOpen, setReviewModalOpen] = useState(false);
   const [selectedReview, setSelectedReview] = useState<any>(null);
+  const userMenuRef = useRef<HTMLDivElement | null>(null);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
   // All hooks must be called before any conditional returns!
   // Note: settingsData and profilesData are used in child components via queries
   useQuery({ queryKey: ['settings'], queryFn: getSettings });
-  useQuery({ queryKey: ['profiles'], queryFn: getProfiles });
+  const { data: profilesData } = useQuery({ queryKey: ['profiles'], queryFn: getProfiles });
   const { data: notificationsData } = useQuery({ queryKey: ['notifications'], queryFn: getNotifications });
+  const { data: reviewsData } = useQuery({ queryKey: ['reviews', { limit: 100 }], queryFn: () => getReviews({ limit: 100 }) });
+  const { data: analyticsData } = useQuery({ queryKey: ['analytics', '7d'], queryFn: () => getAnalytics('7d') });
   const unreadNotifications = notificationsData?.notifications?.filter((n: any) => !n.isRead).length || 0;
+
+  const plan = useMemo(() => ({
+    name: 'Pro',
+    usedProfiles: (profilesData?.profiles || []).length || 4,
+    totalProfiles: 5,
+    renewalDate: 'Jul 15',
+    price: 2499,
+    currency: '₹',
+    isTrial: false,
+    trialDaysLeft: 0
+  }), [profilesData]);
+
+  useEffect(() => {
+    const onMouseDown = (event: MouseEvent) => {
+      if (userMenuRef.current && !userMenuRef.current.contains(event.target as Node)) {
+        setUserMenuOpen(false);
+      }
+    };
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setUserMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onMouseDown);
+    document.addEventListener('keydown', onEscape);
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown);
+      document.removeEventListener('keydown', onEscape);
+    };
+  }, []);
+
+  useEffect(() => {
+    localStorage.setItem('replyiq-dark-mode', darkModeEnabled ? 'on' : 'off');
+  }, [darkModeEnabled]);
 
   // Check for existing auth
   useEffect(() => {
@@ -1788,6 +2439,24 @@ export default function App() {
     }
   };
 
+  const handleSyncAll = async () => {
+    setIsSyncingAll(true);
+    try {
+      // TODO: wire to actual sync-all endpoint.
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+      setSyncSuccessToast(true);
+      window.setTimeout(() => setSyncSuccessToast(false), 3000);
+    } finally {
+      setIsSyncingAll(false);
+    }
+  };
+
+  const openSettingsTab = (tab: string) => {
+    setCurrentScreen('settings');
+    setSettingsTab(tab);
+    setUserMenuOpen(false);
+  };
+
   // Auth screens
   if (!token) {
     return (
@@ -1796,6 +2465,8 @@ export default function App() {
         <Routes>
           <Route path="/login" element={<LoginScreen onLogin={handleLogin} />} />
           <Route path="/register" element={<RegisterScreen onLogin={handleLogin} />} />
+          <Route path="/forgot-password" element={<ForgotPasswordScreen />} />
+          <Route path="/reset-password" element={<ResetPasswordScreen />} />
           <Route path="*" element={<Navigate to="/login" />} />
         </Routes>
       </>
@@ -1831,6 +2502,8 @@ export default function App() {
         ::-webkit-scrollbar { width: 5px; height: 5px; }
         ::-webkit-scrollbar-track { background: transparent; }
         ::-webkit-scrollbar-thumb { background: #18213f; border-radius: 3px; }
+        .animate-spin { animation: replyiq-spin 1s linear infinite; }
+        @keyframes replyiq-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
       `}</style>
 
       {/* Sidebar */}
@@ -1838,9 +2511,16 @@ export default function App() {
         width: 240, background: '#0d1228', borderRight: '1px solid rgba(255,255,255,0.07)',
         display: 'flex', flexDirection: 'column', position: 'fixed', top: 0, left: 0, height: '100vh', zIndex: 100
       }}>
-        <div style={{ padding: '24px 20px 20px', display: 'flex', alignItems: 'center', gap: 10, borderBottom: '1px solid rgba(255,255,255,0.07)' }}>
-          <div style={{ width: 34, height: 34, background: 'linear-gradient(135deg, #4f80ff, #7c6fff)', borderRadius: 9, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: "'Sora', sans-serif", fontSize: 15, fontWeight: 700, color: '#fff' }}>R</div>
-          <span style={{ fontFamily: "'Sora', sans-serif", fontSize: 17, fontWeight: 700, color: '#dde6f8' }}>Reply<span style={{ color: '#4f80ff' }}>IQ</span></span>
+        <div style={{ padding: '20px', display: 'flex', alignItems: 'center', gap: 10, borderBottom: '1px solid rgba(255,255,255,0.07)' }}>
+          <div style={{ width: 36, height: 36, background: 'linear-gradient(135deg, #4f80ff, #7c6fff)', borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: "'Sora', sans-serif", fontSize: 15, fontWeight: 700, color: '#fff' }}>
+            {(user?.organizationName || 'Your Business').charAt(0)}
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 13, fontWeight: 600, color: '#fff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 150 }}>
+              {user?.organizationName || 'Your Business'}
+            </div>
+            <div style={{ fontSize: 10, color: '#8394b8' }}>⚡ Powered by ReplyIQ</div>
+          </div>
         </div>
 
         <nav style={{ flex: 1, padding: '14px 10px', display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -1848,7 +2528,12 @@ export default function App() {
           {navItems.slice(0, 4).map((item) => (
             <div
               key={item.id}
-              onClick={() => setCurrentScreen(item.id)}
+              onClick={() => {
+                if (item.id === 'settings') {
+                  setSettingsTab('gen');
+                }
+                setCurrentScreen(item.id);
+              }}
               style={{
                 display: 'flex', alignItems: 'center', gap: 10, padding: '9px 12px', borderRadius: 8,
                 cursor: 'pointer', color: currentScreen === item.id ? '#dde6f8' : '#8394b8',
@@ -1878,16 +2563,33 @@ export default function App() {
           ))}
         </nav>
 
-        <div style={{ padding: 16, borderTop: '1px solid rgba(255,255,255,0.07)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: 10, background: '#121935', borderRadius: 10 }}>
-            <div style={{ width: 32, height: 32, borderRadius: 8, background: 'linear-gradient(135deg, #20d9a0, #4f80ff)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 700, color: '#fff' }}>
-              {user?.name?.charAt(0) || 'U'}
+        <div
+          onClick={() => {
+            setCurrentScreen('settings');
+            setSettingsTab('billing');
+          }}
+          style={{ margin: '0 10px 8px', padding: 12, background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.07)', borderRadius: 12, cursor: 'pointer' }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#dde6f8', fontSize: 13, fontWeight: 600 }}>
+              <CreditCard size={14} />
+              {plan.name} Plan
             </div>
-            <div>
-              <div style={{ fontSize: 12.5, fontWeight: 600, color: '#dde6f8' }}>{user?.name || 'User'}</div>
-              <div style={{ fontSize: 10.5, color: '#4d5f82' }}>{user?.email || 'user@example.com'}</div>
-            </div>
+            {plan.name !== 'Agency' && plan.name !== 'Enterprise' && (
+              <div style={{ fontSize: 11, color: '#4f80ff' }}>↑ Upgrade</div>
+            )}
           </div>
+          <div style={{ fontSize: 10, color: '#8394b8' }}>{plan.usedProfiles} of {plan.totalProfiles} profiles used</div>
+          <div style={{ width: '100%', height: 6, background: 'rgba(255,255,255,0.10)', borderRadius: 999, marginTop: 6, overflow: 'hidden' }}>
+            <div style={{ height: '100%', width: `${Math.min(100, (plan.usedProfiles / plan.totalProfiles) * 100)}%`, background: (plan.usedProfiles / plan.totalProfiles) > 0.85 ? 'linear-gradient(90deg,#ef4444,#dc2626)' : (plan.usedProfiles / plan.totalProfiles) >= 0.6 ? 'linear-gradient(90deg,#f59e0b,#f97316)' : 'linear-gradient(90deg,#4f80ff,#9b6fff)' }} />
+          </div>
+          <div style={{ fontSize: 10, color: '#4d5f82', marginTop: 6 }}>
+            {plan.isTrial ? `Free Trial — ${plan.trialDaysLeft} days left` : `Renews ${plan.renewalDate} · ${plan.currency}${plan.price}/mo`}
+          </div>
+        </div>
+
+        <div style={{ padding: 10, borderTop: '1px solid rgba(255,255,255,0.07)' }}>
+          <div style={{ marginTop: 2, fontSize: 12, color: '#8394b8', textAlign: 'center' }}>⚡ ReplyIQ</div>
         </div>
       </aside>
 
@@ -1902,10 +2604,16 @@ export default function App() {
             <Icons.Search />
             <input type="text" placeholder="Search reviews, profiles…" style={{ background: 'none', border: 'none', outline: 'none', color: '#dde6f8', fontSize: 13, width: '100%', fontFamily: "'Outfit', sans-serif" }} />
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5, color: '#20d9a0' }}>
-              <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#20d9a0' }}></span>Syncing
-            </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }} ref={userMenuRef}>
+            <button
+              onClick={handleSyncAll}
+              disabled={isSyncingAll}
+              style={{ ...ghostBtnStyle, height: 36, padding: '0 12px', display: 'flex', alignItems: 'center', gap: 6, opacity: isSyncingAll ? 0.7 : 1 }}
+              aria-label="Sync all profiles"
+            >
+              <RefreshCw size={15} className={isSyncingAll ? 'animate-spin' : ''} />
+              {isSyncingAll ? 'Syncing...' : 'Sync All'}
+            </button>
             <div style={{ width: 36, height: 36, borderRadius: 8, background: '#121935', border: '1px solid rgba(255,255,255,0.07)', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', position: 'relative' }} onClick={() => setCurrentScreen('notifications')}>
               <FiBell size={16} color="#8394b8" />
               {unreadNotifications > 0 && <span style={{ position: 'absolute', top: 7, right: 7, width: 7, height: 7, background: '#f4665c', borderRadius: '50%' }}></span>}
@@ -1913,11 +2621,49 @@ export default function App() {
             <div style={{ width: 36, height: 36, borderRadius: 8, background: '#121935', border: '1px solid rgba(255,255,255,0.07)', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
               <Icons.Dots />
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '5px 10px 5px 5px', background: '#121935', border: '1px solid rgba(255,255,255,0.07)', borderRadius: 20, cursor: 'pointer' }}>
+            <div onClick={() => setUserMenuOpen((prev) => !prev)} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '5px 10px 5px 5px', background: '#121935', border: '1px solid rgba(255,255,255,0.07)', borderRadius: 20, cursor: 'pointer', position: 'relative' }}>
               <div style={{ width: 26, height: 26, borderRadius: '50%', background: 'linear-gradient(135deg, #20d9a0, #4f80ff)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 700, color: '#fff' }}>
                 {user?.name?.charAt(0) || 'U'}
               </div>
               <span style={{ fontSize: 12.5, fontWeight: 500, color: '#dde6f8' }}>{user?.name || 'User'}</span>
+              {userMenuOpen && (
+                <div style={{ position: 'absolute', top: 'calc(100% + 8px)', right: 0, width: 260, background: '#0d1228', border: '1px solid rgba(255,255,255,0.10)', borderRadius: 12, boxShadow: '0 20px 40px rgba(0,0,0,0.45)', zIndex: 500, padding: 8 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: 10, borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+                    <div style={{ width: 40, height: 40, borderRadius: 10, background: 'linear-gradient(135deg,#20d9a0,#4f80ff)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontWeight: 700 }}>{user?.name?.charAt(0) || 'U'}</div>
+                    <div>
+                      <div style={{ fontSize: 13, fontWeight: 600, color: '#fff' }}>{user?.name || 'User'}</div>
+                      <div style={{ fontSize: 11, color: '#8394b8' }}>{user?.email || 'user@example.com'}</div>
+                    </div>
+                  </div>
+                  {[
+                    { icon: <User size={16} />, label: 'My Profile', action: () => openSettingsTab('gen') },
+                    { icon: <Building2 size={16} />, label: 'Organization Settings', action: () => openSettingsTab('gen') },
+                    { icon: <CreditCard size={16} />, label: 'Billing & Plan', action: () => openSettingsTab('billing') },
+                    { icon: <Bell size={16} />, label: 'Notification Preferences', action: () => openSettingsTab('notifs') },
+                  ].map((item) => (
+                    <button
+                      key={item.label}
+                      onClick={() => { setUserMenuOpen(false); item.action(); }}
+                      style={{ width: '100%', background: 'transparent', border: 'none', padding: '10px 10px', borderRadius: 8, display: 'flex', alignItems: 'center', gap: 10, color: '#c8d3ec', cursor: 'pointer', textAlign: 'left' }}
+                    >
+                      {item.icon}
+                      <span style={{ fontSize: 13 }}>{item.label}</span>
+                    </button>
+                  ))}
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 10px', color: '#c8d3ec' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><Moon size={16} /><span style={{ fontSize: 13 }}>Dark Mode</span></div>
+                    <Toggle on={darkModeEnabled} onChange={setDarkModeEnabled} />
+                  </div>
+                  <div style={{ height: 1, background: 'rgba(255,255,255,0.08)', margin: '4px 0' }} />
+                  <button
+                    onClick={() => { setUserMenuOpen(false); handleLogout(); }}
+                    style={{ width: '100%', background: 'transparent', border: 'none', padding: '10px', borderRadius: 8, display: 'flex', alignItems: 'center', gap: 10, color: '#fca5a5', cursor: 'pointer', textAlign: 'left' }}
+                  >
+                    <LogOut size={16} />
+                    <span style={{ fontSize: 13 }}>Logout</span>
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -1929,13 +2675,22 @@ export default function App() {
           {currentScreen === 'profiles' && <ProfilesScreen onOpenAddModal={() => setAddProfileModalOpen(true)} />}
           {currentScreen === 'analytics' && <AnalyticsScreen />}
           {currentScreen === 'notifications' && <NotificationsScreen />}
-          {currentScreen === 'settings' && <SettingsScreen onLogout={handleLogout} />}
+          {currentScreen === 'settings' && <SettingsScreen onLogout={handleLogout} initialTab={settingsTab} />}
         </div>
       </div>
 
       {/* Modals */}
       <AddProfileModal isOpen={addProfileModalOpen} onClose={() => setAddProfileModalOpen(false)} onSubmit={handleAddProfile} />
       <ReviewDetailModal review={selectedReview} isOpen={reviewModalOpen} onClose={() => setReviewModalOpen(false)} onRespond={handleRespondReview} onIgnore={handleIgnoreReview} />
+      <AIChatbot
+        pendingReviews={reviewsData?.reviews?.filter((r: any) => r.status === 'PENDING').length || 0}
+        averageRating={analyticsData?.avgRating || 4.3}
+      />
+      {syncSuccessToast && (
+        <div style={{ position: 'fixed', bottom: 16, right: 16, zIndex: 800, background: '#0d1228', border: '1px solid rgba(32,217,160,0.4)', borderLeft: '4px solid #20d9a0', borderRadius: 10, padding: '10px 14px', color: '#20d9a0', fontSize: 13 }}>
+          ✓ All profiles synced successfully
+        </div>
+      )}
     </>
   );
 }

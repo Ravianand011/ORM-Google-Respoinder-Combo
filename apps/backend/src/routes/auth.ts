@@ -1,6 +1,9 @@
 import { Router, Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import crypto from 'crypto';
+import axios from 'axios';
+import nodemailer from 'nodemailer';
 import { z } from 'zod';
 import { User, Organization } from '../models/index.js';
 import { authMiddleware, AuthRequest } from '../middleware/auth.js';
@@ -21,6 +24,42 @@ const loginSchema = z.object({
   email: z.string().email(),
   password: z.string()
 });
+
+const forgotPasswordSchema = z.object({
+  email: z.string().email()
+});
+
+const resetPasswordSchema = z.object({
+  token: z.string().min(1),
+  password: z.string().min(6)
+});
+
+const randomPassword = () => crypto.randomBytes(12).toString('hex');
+
+const getPublicBaseUrl = () => process.env.PUBLIC_BASE_URL || `http://localhost:${process.env.PORT || 3000}`;
+const getFrontendBaseUrl = () => process.env.FRONTEND_BASE_URL || 'http://localhost:5173';
+
+const createTokenForUser = (user: any) => {
+  return jwt.sign(
+    { id: user._id, email: user.email, organizationId: user.organizationId, role: user.role },
+    JWT_SECRET,
+    { expiresIn: '7d' }
+  );
+};
+
+const getEmailTransporter = () => {
+  const host = process.env.SMTP_HOST;
+  const port = Number(process.env.SMTP_PORT || 587);
+  const user = process.env.SMTP_USER;
+  const pass = process.env.SMTP_PASS;
+  if (!host || !user || !pass) return null;
+  return nodemailer.createTransport({
+    host,
+    port,
+    secure: port === 465,
+    auth: { user, pass }
+  });
+};
 
 // Register
 router.post('/register', async (req: Request, res: Response) => {
@@ -56,11 +95,7 @@ router.post('/register', async (req: Request, res: Response) => {
     await organization.save();
     
     // Generate token
-    const token = jwt.sign(
-      { id: user._id, email: user.email, organizationId: user.organizationId, role: user.role },
-      JWT_SECRET,
-      { expiresIn: '7d' }
-    );
+    const token = createTokenForUser(user);
     
     res.status(201).json({
       token,
@@ -96,11 +131,7 @@ router.post('/login', async (req: Request, res: Response) => {
       return res.status(401).json({ error: 'Invalid credentials' });
     }
     
-    const token = jwt.sign(
-      { id: user._id, email: user.email, organizationId: user.organizationId, role: user.role },
-      JWT_SECRET,
-      { expiresIn: '7d' }
-    );
+    const token = createTokenForUser(user);
     
     res.json({
       token,
@@ -133,6 +164,178 @@ router.get('/me', authMiddleware, async (req: AuthRequest, res: Response) => {
   } catch (error) {
     console.error('Me error:', error);
     res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// Start Google OAuth flow
+router.get('/google/start', async (req: Request, res: Response) => {
+  try {
+    const clientId = process.env.GOOGLE_CLIENT_ID;
+    const redirectUri = `${getPublicBaseUrl()}/api/auth/google/callback`;
+    if (!clientId) {
+      return res.status(400).json({ error: 'Google OAuth is not configured' });
+    }
+
+    const state = typeof req.query.mode === 'string' ? req.query.mode : 'login';
+    const authUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+    authUrl.searchParams.set('client_id', clientId);
+    authUrl.searchParams.set('redirect_uri', redirectUri);
+    authUrl.searchParams.set('response_type', 'code');
+    authUrl.searchParams.set('scope', 'openid email profile');
+    authUrl.searchParams.set('access_type', 'offline');
+    authUrl.searchParams.set('prompt', 'consent');
+    authUrl.searchParams.set('state', state);
+
+    res.redirect(authUrl.toString());
+  } catch (error) {
+    console.error('Google start error:', error);
+    res.status(500).json({ error: 'Unable to start Google login' });
+  }
+});
+
+// Google OAuth callback
+router.get('/google/callback', async (req: Request, res: Response) => {
+  try {
+    const code = req.query.code as string | undefined;
+    const state = typeof req.query.state === 'string' ? req.query.state : 'login';
+    if (!code) return res.status(400).send('Missing code');
+
+    const clientId = process.env.GOOGLE_CLIENT_ID;
+    const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
+    const redirectUri = `${getPublicBaseUrl()}/api/auth/google/callback`;
+    if (!clientId || !clientSecret) {
+      return res.status(400).send('Google OAuth not configured');
+    }
+
+    const tokenResponse = await axios.post(
+      'https://oauth2.googleapis.com/token',
+      new URLSearchParams({
+        code,
+        client_id: clientId,
+        client_secret: clientSecret,
+        redirect_uri: redirectUri,
+        grant_type: 'authorization_code'
+      }).toString(),
+      { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }
+    );
+
+    const idToken = tokenResponse.data?.id_token as string | undefined;
+    if (!idToken) return res.status(400).send('Google token exchange failed');
+
+    const userInfoResponse = await axios.get('https://www.googleapis.com/oauth2/v3/userinfo', {
+      headers: { Authorization: `Bearer ${tokenResponse.data.access_token}` }
+    });
+    const googleEmail = String(userInfoResponse.data?.email || '').toLowerCase();
+    const googleName = String(userInfoResponse.data?.name || 'ReplyIQ User');
+    if (!googleEmail) return res.status(400).send('Google email unavailable');
+
+    let user = await User.findOne({ email: googleEmail });
+    if (!user) {
+      const organization = new Organization({
+        name: `${googleName}'s Business`,
+        ownerId: null
+      });
+      await organization.save();
+
+      const passwordHash = await bcrypt.hash(randomPassword(), 10);
+      user = new User({
+        email: googleEmail,
+        passwordHash,
+        name: googleName,
+        role: 'ADMIN',
+        organizationId: organization._id
+      });
+      await user.save();
+
+      organization.ownerId = user._id;
+      await organization.save();
+    }
+
+    const token = createTokenForUser(user);
+    const safeUser = encodeURIComponent(
+      JSON.stringify({
+        id: user._id,
+        email: user.email,
+        name: user.name,
+        role: user.role,
+        organizationId: user.organizationId
+      })
+    );
+    const redirectTo = `${getFrontendBaseUrl()}/login?googleAuth=success&token=${encodeURIComponent(token)}&user=${safeUser}&mode=${encodeURIComponent(state)}`;
+    res.redirect(redirectTo);
+  } catch (error) {
+    console.error('Google callback error:', error);
+    res.status(500).send('Google login failed');
+  }
+});
+
+// Forgot password (send reset email)
+router.post('/forgot-password', async (req: Request, res: Response) => {
+  try {
+    const data = forgotPasswordSchema.parse(req.body);
+    const user = await User.findOne({ email: data.email.toLowerCase() });
+
+    if (!user) {
+      return res.json({ message: 'If this email exists, a reset link has been sent.' });
+    }
+
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    const hashedToken = crypto.createHash('sha256').update(rawToken).digest('hex');
+    user.resetPasswordToken = hashedToken;
+    user.resetPasswordExpiresAt = new Date(Date.now() + 1000 * 60 * 30);
+    await user.save();
+
+    const resetLink = `${getFrontendBaseUrl()}/reset-password?token=${encodeURIComponent(rawToken)}`;
+    const transporter = getEmailTransporter();
+
+    if (transporter) {
+      const fromAddress = process.env.SMTP_FROM || process.env.SMTP_USER || 'no-reply@replyiq.click';
+      await transporter.sendMail({
+        from: fromAddress,
+        to: user.email,
+        subject: 'ReplyIQ Password Reset',
+        html: `<p>Hello ${user.name},</p><p>Click the link below to reset your password:</p><p><a href="${resetLink}">${resetLink}</a></p><p>This link expires in 30 minutes.</p>`
+      });
+    } else {
+      console.warn(`⚠️ SMTP not configured. Reset link for ${user.email}: ${resetLink}`);
+    }
+
+    res.json({ message: 'If this email exists, a reset link has been sent.' });
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      return res.status(400).json({ error: error.errors });
+    }
+    console.error('Forgot password error:', error);
+    res.status(500).json({ error: 'Unable to process forgot password request' });
+  }
+});
+
+// Reset password
+router.post('/reset-password', async (req: Request, res: Response) => {
+  try {
+    const data = resetPasswordSchema.parse(req.body);
+    const hashedToken = crypto.createHash('sha256').update(data.token).digest('hex');
+    const user = await User.findOne({
+      resetPasswordToken: hashedToken,
+      resetPasswordExpiresAt: { $gt: new Date() }
+    });
+
+    if (!user) {
+      return res.status(400).json({ error: 'Invalid or expired reset token' });
+    }
+
+    user.passwordHash = await bcrypt.hash(data.password, 10);
+    user.resetPasswordToken = null;
+    user.resetPasswordExpiresAt = null;
+    await user.save();
+
+    res.json({ message: 'Password reset successful' });
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      return res.status(400).json({ error: error.errors });
+    }
+    console.error('Reset password error:', error);
+    res.status(500).json({ error: 'Unable to reset password' });
   }
 });
 
