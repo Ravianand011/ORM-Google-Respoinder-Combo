@@ -2,9 +2,12 @@ import mongoose, { Document, Schema } from 'mongoose';
 
 export interface IUser extends Document {
   email: string;
+  phone?: string | null;
   passwordHash: string;
   name: string;
-  role: 'ADMIN' | 'MEMBER';
+  role: 'ADMIN' | 'MANAGER' | 'MEMBER';
+  department?: string | null;
+  status?: 'ACTIVE' | 'INVITED' | 'DISABLED';
   organizationId: mongoose.Types.ObjectId;
   resetPasswordToken?: string | null;
   resetPasswordExpiresAt?: Date | null;
@@ -14,14 +17,18 @@ export interface IUser extends Document {
 
 const UserSchema = new Schema<IUser>({
   email: { type: String, required: true, unique: true, lowercase: true, trim: true },
+  phone: { type: String, default: null, trim: true },
   passwordHash: { type: String, required: true },
   name: { type: String, required: true, trim: true },
-  role: { type: String, enum: ['ADMIN', 'MEMBER'], default: 'MEMBER' },
+  role: { type: String, enum: ['ADMIN', 'MANAGER', 'MEMBER'], default: 'MEMBER' },
+  department: { type: String, default: null, trim: true },
+  status: { type: String, enum: ['ACTIVE', 'INVITED', 'DISABLED'], default: 'ACTIVE' },
   organizationId: { type: Schema.Types.ObjectId, ref: 'Organization', default: null },
   resetPasswordToken: { type: String, default: null },
   resetPasswordExpiresAt: { type: Date, default: null }
 }, { timestamps: true });
 
 UserSchema.index({ organizationId: 1 });
+UserSchema.index({ phone: 1 });
 
 export const User = mongoose.model<IUser>('User', UserSchema);

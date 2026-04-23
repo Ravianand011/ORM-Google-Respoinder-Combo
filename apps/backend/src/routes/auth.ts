@@ -34,7 +34,33 @@ const resetPasswordSchema = z.object({
   password: z.string().min(6)
 });
 
+const mobileOtpStartSchema = z.object({
+  phone: z.string().min(8).max(20),
+  mode: z.enum(['login', 'register']).default('login'),
+  name: z.string().min(1).optional(),
+  organizationName: z.string().min(1).optional()
+});
+
+const mobileOtpVerifySchema = z.object({
+  phone: z.string().min(8).max(20),
+  otp: z.string().length(6),
+  mode: z.enum(['login', 'register']).default('login'),
+  name: z.string().min(1).optional(),
+  organizationName: z.string().min(1).optional()
+});
+
 const randomPassword = () => crypto.randomBytes(12).toString('hex');
+const normalizePhone = (value: string) => value.replace(/[^\d+]/g, '');
+const toPhoneEmail = (phone: string) => `phone_${phone.replace(/[^\d]/g, '')}@replyiq.local`;
+
+type OtpEntry = {
+  code: string;
+  expiresAt: number;
+  mode: 'login' | 'register';
+  name?: string;
+  organizationName?: string;
+};
+const mobileOtpStore = new Map<string, OtpEntry>();
 
 const getPublicBaseUrl = () => process.env.PUBLIC_BASE_URL || `http://localhost:${process.env.PORT || 3000}`;
 const getFrontendBaseUrl = () => process.env.FRONTEND_BASE_URL || 'http://localhost:5173';
@@ -206,6 +232,112 @@ router.post('/login', async (req: Request, res: Response) => {
     }
     console.error('Login error:', error);
     res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// Start mobile OTP flow
+router.post('/mobile-otp/start', async (req: Request, res: Response) => {
+  try {
+    const data = mobileOtpStartSchema.parse(req.body);
+    const phone = normalizePhone(data.phone);
+    if (!/^\+?\d{8,15}$/.test(phone)) {
+      return res.status(400).json({ error: 'Invalid phone number format' });
+    }
+
+    if (data.mode === 'login') {
+      const user = await User.findOne({ phone });
+      if (!user) {
+        return res.status(404).json({ error: 'No account found with this mobile number' });
+      }
+    }
+
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    mobileOtpStore.set(phone, {
+      code,
+      expiresAt: Date.now() + 1000 * 60 * 5,
+      mode: data.mode,
+      name: data.name,
+      organizationName: data.organizationName
+    });
+
+    // Placeholder until SMS provider is integrated.
+    console.log(`OTP for ${phone}: ${code}`);
+
+    const payload: Record<string, any> = {
+      message: 'OTP sent successfully',
+      expiresInSeconds: 300
+    };
+    if (process.env.MOBILE_OTP_DEV_MODE === 'true') {
+      payload.devOtp = code;
+    }
+    res.json(payload);
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      return res.status(400).json({ error: error.errors });
+    }
+    console.error('Mobile OTP start error:', error);
+    res.status(500).json({ error: 'Unable to start mobile OTP flow' });
+  }
+});
+
+// Verify mobile OTP and login/register
+router.post('/mobile-otp/verify', async (req: Request, res: Response) => {
+  try {
+    const data = mobileOtpVerifySchema.parse(req.body);
+    const phone = normalizePhone(data.phone);
+    const entry = mobileOtpStore.get(phone);
+    if (!entry || entry.mode !== data.mode || entry.expiresAt < Date.now() || entry.code !== data.otp) {
+      return res.status(400).json({ error: 'Invalid or expired OTP' });
+    }
+    mobileOtpStore.delete(phone);
+
+    let user = await User.findOne({ phone });
+    if (!user && data.mode === 'register') {
+      const name = data.name || entry.name || `User ${phone.slice(-4)}`;
+      const organizationName = data.organizationName || entry.organizationName || `${name}'s Business`;
+
+      const organization = new Organization({
+        name: organizationName,
+        ownerId: null
+      });
+      await organization.save();
+
+      const passwordHash = await bcrypt.hash(randomPassword(), 10);
+      user = new User({
+        email: toPhoneEmail(phone),
+        phone,
+        passwordHash,
+        name,
+        role: 'ADMIN',
+        organizationId: organization._id
+      });
+      await user.save();
+      organization.ownerId = user._id;
+      await organization.save();
+    }
+
+    if (!user) {
+      return res.status(404).json({ error: 'No account found with this mobile number' });
+    }
+
+    const token = createTokenForUser(user);
+    res.json({
+      token,
+      user: {
+        id: user._id,
+        email: user.email,
+        phone: user.phone,
+        name: user.name,
+        role: user.role,
+        organizationId: user.organizationId
+      }
+    });
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      return res.status(400).json({ error: error.errors });
+    }
+    console.error('Mobile OTP verify error:', error);
+    res.status(500).json({ error: 'Unable to verify OTP' });
   }
 });
 

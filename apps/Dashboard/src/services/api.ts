@@ -1,7 +1,7 @@
 import axios from 'axios';
 import { useAuthStore } from '../store/auth';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api';
+export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api';
 
 const api = axios.create({
   baseURL: API_BASE_URL,
@@ -35,6 +35,26 @@ export const login = async (data: { email: string; password: string }) => {
   return res.data;
 };
 
+export const forgotPassword = async (data: { email: string }) => {
+  const res = await api.post('/auth/forgot-password', data);
+  return res.data;
+};
+
+export const resetPassword = async (data: { token: string; password: string }) => {
+  const res = await api.post('/auth/reset-password', data);
+  return res.data;
+};
+
+export const startMobileOtp = async (data: { phone: string; mode: 'login' | 'register'; name?: string; organizationName?: string }) => {
+  const res = await api.post('/auth/mobile-otp/start', data);
+  return res.data;
+};
+
+export const verifyMobileOtp = async (data: { phone: string; otp: string; mode: 'login' | 'register'; name?: string; organizationName?: string }) => {
+  const res = await api.post('/auth/mobile-otp/verify', data);
+  return res.data;
+};
+
 export const getMe = async () => {
   const res = await api.get('/auth/me');
   return res.data;
@@ -63,6 +83,11 @@ export const deleteProfile = async (id: string) => {
 
 export const testConnection = async (data: any) => {
   const res = await api.post('/profiles/test-connection', data);
+  return res.data;
+};
+
+export const syncProfile = async (id: string) => {
+  const res = await api.post(`/profiles/${id}/sync`);
   return res.data;
 };
 
@@ -127,5 +152,35 @@ export const getSettings = async () => {
 
 export const updateSettings = async (data: any) => {
   const res = await api.patch('/settings', data);
+  return res.data;
+};
+
+export const getTeamMembers = async () => {
+  const res = await api.get('/settings/team-members');
+  return res.data;
+};
+
+export const updateMyProfile = async (data: { name?: string; email?: string }) => {
+  const res = await api.patch('/settings/me', data);
+  return res.data;
+};
+
+export const changeMyPassword = async (data: { currentPassword: string; newPassword: string }) => {
+  const res = await api.post('/settings/change-password', data);
+  return res.data;
+};
+
+export const inviteTeamMember = async (data: { name: string; email: string; department: string }) => {
+  const res = await api.post('/settings/team-members', data);
+  return res.data;
+};
+
+export const updateTeamMember = async (id: string, data: any) => {
+  const res = await api.patch(`/settings/team-members/${id}`, data);
+  return res.data;
+};
+
+export const deleteTeamMember = async (id: string) => {
+  const res = await api.delete(`/settings/team-members/${id}`);
   return res.data;
 };

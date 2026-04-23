@@ -2,7 +2,6 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Toaster } from 'react-hot-toast';
-import axios from 'axios';
 import { formatDistanceToNow } from 'date-fns';
 import toast from 'react-hot-toast';
 import { FiBell, FiStar } from 'react-icons/fi';
@@ -19,116 +18,36 @@ import {
   LogOut
 } from 'lucide-react';
 import AIChatbot from './components/ai-chatbot';
-
-// ==================== API ====================
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api';
-
-const api = axios.create({
-  baseURL: API_BASE_URL,
-  headers: { 'Content-Type': 'application/json' }
-});
-
-api.interceptors.request.use((config) => {
-  const token = localStorage.getItem('replyiq-auth');
-  if (token) {
-    const parsed = JSON.parse(token);
-    if (parsed.state?.token) {
-      config.headers.Authorization = `Bearer ${parsed.state.token}`;
-    }
-  }
-  return config;
-});
-
-// Auth API
-const login = async (data: { email: string; password: string }) => {
-  const res = await api.post('/auth/login', data);
-  return res.data;
-};
-
-const forgotPassword = async (data: { email: string }) => {
-  const res = await api.post('/auth/forgot-password', data);
-  return res.data;
-};
-
-const resetPassword = async (data: { token: string; password: string }) => {
-  const res = await api.post('/auth/reset-password', data);
-  return res.data;
-};
-
-const register = async (data: { email: string; password: string; name: string; organizationName: string }) => {
-  const res = await api.post('/auth/register', data);
-  return res.data;
-};
-
-// Profiles API
-const getProfiles = async () => {
-  const res = await api.get('/profiles');
-  return res.data;
-};
-
-const addProfile = async (data: any) => {
-  const res = await api.post('/profiles', data);
-  return res.data;
-};
-
-const updateProfile = async ({ id, data }: { id: string; data: any }) => {
-  const res = await api.patch(`/profiles/${id}`, data);
-  return res.data;
-};
-
-const deleteProfile = async (id: string) => {
-  const res = await api.delete(`/profiles/${id}`);
-  return res.data;
-};
-
-// Reviews API
-const getReviews = async (params?: { page?: number; limit?: number; status?: string; profileId?: string }) => {
-  const res = await api.get('/reviews', { params });
-  return res.data;
-};
-
-const respondReview = async ({ id, finalText }: { id: string; finalText: string }) => {
-  const res = await api.patch(`/reviews/${id}/respond`, { finalText });
-  return res.data;
-};
-
-const ignoreReview = async (id: string) => {
-  const res = await api.patch(`/reviews/${id}/ignore`);
-  return res.data;
-};
-
-// Analytics API
-const getAnalytics = async (range: string = '7d') => {
-  const res = await api.get('/analytics', { params: { range } });
-  return res.data;
-};
-
-// Notifications API
-const getNotifications = async () => {
-  const res = await api.get('/notifications');
-  return res.data;
-};
-
-const markAsRead = async (id: string) => {
-  const res = await api.patch(`/notifications/${id}/read`);
-  return res.data;
-};
-
-const markAllAsRead = async () => {
-  const res = await api.patch('/notifications/read-all');
-  return res.data;
-};
-
-// Settings API
-const getSettings = async () => {
-  const res = await api.get('/settings');
-  return res.data;
-};
-
-const updateSettings = async (data: any) => {
-  const res = await api.patch('/settings', data);
-  return res.data;
-};
+import {
+  API_BASE_URL,
+  addProfile,
+  forgotPassword,
+  getAnalytics,
+  getNotifications,
+  getProfiles,
+  getReviews,
+  getSettings,
+  getTeamMembers,
+  ignoreReview,
+  login,
+  markAllAsRead,
+  markAsRead,
+  register,
+  resetPassword,
+  respondReview,
+  startMobileOtp,
+  syncProfile,
+  testConnection,
+  inviteTeamMember,
+  updateTeamMember,
+  deleteTeamMember,
+  updateMyProfile,
+  changeMyPassword,
+  updateProfile,
+  updateSettings,
+  deleteProfile,
+  verifyMobileOtp
+} from './services/api';
 
 // ==================== AUTH ====================
 // useAuth is defined inline in App component for direct access
@@ -285,10 +204,16 @@ function PhoneOtpModal({
   isOpen,
   onClose,
   onVerified,
+  authMode,
+  authName,
+  authOrganizationName,
 }: {
   isOpen: boolean;
   onClose: () => void;
-  onVerified: (phone: string) => void;
+  onVerified: (phone: string, authResult?: { token: string; user: any }) => void;
+  authMode?: 'login' | 'register';
+  authName?: string;
+  authOrganizationName?: string;
 }) {
   const [step, setStep] = useState<OtpStep>('phone');
   const [countryCode, setCountryCode] = useState('+91');
@@ -315,14 +240,30 @@ function PhoneOtpModal({
 
   const maskedPhone = `${countryCode} XXXXXX${phone.slice(-4)}`;
 
-  const handleSendOtp = () => {
+  const handleSendOtp = async () => {
     if (!/^\d{10,15}$/.test(phone)) {
       toast.error('Enter a valid phone number');
       return;
     }
-    // TODO: integrate Firebase/Supabase phone auth send OTP here.
-    setStep('otp');
-    setCountdown(30);
+    try {
+      if (authMode) {
+        const result = await startMobileOtp({
+          phone: `${countryCode}${phone}`,
+          mode: authMode,
+          name: authName || undefined,
+          organizationName: authOrganizationName || undefined
+        });
+        if (result?.devOtp) {
+          toast(`Dev OTP: ${result.devOtp}`);
+        } else {
+          toast.success('OTP sent successfully');
+        }
+      }
+      setStep('otp');
+      setCountdown(30);
+    } catch (err: any) {
+      toast.error(err.response?.data?.error || 'Unable to send OTP');
+    }
   };
 
   const handleOtpChange = (index: number, value: string) => {
@@ -349,14 +290,28 @@ function PhoneOtpModal({
     otpRefs.current[Math.min(pasted.length, 5)]?.focus();
   };
 
-  const handleVerify = () => {
+  const handleVerify = async () => {
     if (otp.join('').length !== 6) {
       toast.error('Please enter the 6-digit OTP');
       return;
     }
-    // TODO: integrate Firebase/Supabase OTP verify here.
-    onVerified(`${countryCode} ${phone}`);
-    onClose();
+    try {
+      if (authMode) {
+        const authResult = await verifyMobileOtp({
+          phone: `${countryCode}${phone}`,
+          otp: otp.join(''),
+          mode: authMode,
+          name: authName || undefined,
+          organizationName: authOrganizationName || undefined
+        });
+        onVerified(`${countryCode} ${phone}`, authResult);
+      } else {
+        onVerified(`${countryCode} ${phone}`);
+      }
+      onClose();
+    } catch (err: any) {
+      toast.error(err.response?.data?.error || 'OTP verification failed');
+    }
   };
 
   return (
@@ -468,9 +423,13 @@ function LoginScreen({ onLogin }: { onLogin: (token: string, user: any) => void 
     }
   };
 
-  const handleOtpVerified = (phoneValue: string) => {
+  const handleOtpVerified = (_phoneValue: string, authResult?: { token: string; user: any }) => {
+    if (!authResult?.token || !authResult?.user) {
+      toast.error('Mobile login is not available right now');
+      return;
+    }
     toast.success('Mobile verification successful');
-    onLogin('otp-demo-token', { name: 'OTP User', email: phoneValue, organizationName: 'Your Business' });
+    onLogin(authResult.token, authResult.user);
     navigate('/');
   };
 
@@ -574,7 +533,7 @@ function LoginScreen({ onLogin }: { onLogin: (token: string, user: any) => void 
           </span>
         </p>
       </div>
-      <PhoneOtpModal isOpen={otpOpen} onClose={() => setOtpOpen(false)} onVerified={handleOtpVerified} />
+      <PhoneOtpModal isOpen={otpOpen} onClose={() => setOtpOpen(false)} onVerified={handleOtpVerified} authMode="login" />
     </div>
   );
 }
@@ -613,9 +572,13 @@ function RegisterScreen({ onLogin }: { onLogin: (token: string, user: any) => vo
     }
   };
 
-  const handleOtpVerified = (phoneValue: string) => {
+  const handleOtpVerified = (_phoneValue: string, authResult?: { token: string; user: any }) => {
+    if (!authResult?.token || !authResult?.user) {
+      toast.error('Mobile signup is not available right now');
+      return;
+    }
     toast.success('Mobile verification successful');
-    onLogin('otp-demo-token', { name: 'OTP User', email: phoneValue, organizationName: orgName || 'Your Business' });
+    onLogin(authResult.token, authResult.user);
     navigate('/');
   };
 
@@ -725,7 +688,14 @@ function RegisterScreen({ onLogin }: { onLogin: (token: string, user: any) => vo
           <span onClick={() => navigate('/login')} style={{ color: '#4f80ff', cursor: 'pointer' }}>Sign in</span>
         </p>
       </div>
-      <PhoneOtpModal isOpen={otpOpen} onClose={() => setOtpOpen(false)} onVerified={handleOtpVerified} />
+      <PhoneOtpModal
+        isOpen={otpOpen}
+        onClose={() => setOtpOpen(false)}
+        onVerified={handleOtpVerified}
+        authMode="register"
+        authName={name}
+        authOrganizationName={orgName}
+      />
     </div>
   );
 }
@@ -865,34 +835,71 @@ function ResetPasswordScreen() {
 
 // Dashboard Screen
 function DashboardScreen({ 
-  onNavigate, onOpenReview, onOpenProfile 
+  onNavigate, onOpenReview, onOpenProfile, searchQuery
 }: { 
   onNavigate: (screen: string) => void;
   onOpenReview: (review: any) => void;
   onOpenProfile: () => void;
+  searchQuery: string;
 }) {
   const { data: reviewsData } = useQuery({ queryKey: ['reviews', { limit: 50 }], queryFn: () => getReviews({ limit: 50 }) });
   const { data: analyticsData } = useQuery({ queryKey: ['analytics', '7d'], queryFn: () => getAnalytics('7d') });
   // profilesData and settingsData kept for future use
   const { data: _profilesData } = useQuery({ queryKey: ['profiles'], queryFn: getProfiles });
+  const { data: notificationsData } = useQuery({ queryKey: ['notifications'], queryFn: getNotifications });
   const { data: _settingsData } = useQuery({ queryKey: ['settings'], queryFn: getSettings });
 
   // orgName available for display
   const reviews = reviewsData?.reviews || [];
+  const profiles = _profilesData?.profiles || [];
+  const notifications = notificationsData?.notifications || [];
   const pendingCount = reviews.filter((r: any) => r.status === 'PENDING').length;
   const totalReviews = analyticsData?.totalReviews || 0;
   const avgRating = analyticsData?.avgRating || 0;
   const responseRate = analyticsData?.responseRate || 0;
-
-  // Sample data for demo when no real data
-  const sampleReviews = [
-    { _id: '1', reviewerName: 'Rahul Sharma', rating: 5, reviewText: 'Absolutely love the ambiance and the food quality here. The staff is very polite and professional. Will definitely visit again!', portalType: 'GOOGLE_MY_BUSINESS', status: 'PENDING', sentiment: 'POSITIVE', createdAt: new Date() },
-    { _id: '2', reviewerName: 'Priya Mehta', rating: 2, reviewText: 'Waited over 45 minutes for our order. The food was cold when it arrived and no one apologized. Very disappointing.', portalType: 'GOOGLE_MAPS', status: 'PENDING', sentiment: 'NEGATIVE', createdAt: new Date(Date.now() - 18*60000) },
-    { _id: '3', reviewerName: 'Dev Kapoor', rating: 4, reviewText: 'Nice place overall. Good food. Service can be a bit faster but not bad. Biryani was excellent!', portalType: 'ZOMATO', status: 'RESPONDED', sentiment: 'POSITIVE', createdAt: new Date(Date.now() - 60*60000) },
-    { _id: '4', reviewerName: 'Aisha Siddiqui', rating: 3, reviewText: 'Decent experience. Food quality was okay but nothing special.', portalType: 'GOOGLE_MY_BUSINESS', status: 'RESPONDED', sentiment: 'NEUTRAL', createdAt: new Date(Date.now() - 120*60000) },
+  const sentimentBuckets = reviews.reduce(
+    (acc: { positive: number; neutral: number; negative: number }, review: any) => {
+      const sentiment = String(review.sentiment || '').toLowerCase();
+      if (sentiment === 'positive') acc.positive += 1;
+      else if (sentiment === 'negative') acc.negative += 1;
+      else acc.neutral += 1;
+      return acc;
+    },
+    { positive: 0, neutral: 0, negative: 0 }
+  );
+  const totalSentiment = sentimentBuckets.positive + sentimentBuckets.neutral + sentimentBuckets.negative;
+  const sentimentRows = [
+    {
+      label: 'Positive',
+      count: sentimentBuckets.positive,
+      pct: totalSentiment ? Math.round((sentimentBuckets.positive / totalSentiment) * 100) : 0,
+      color: '#20d9a0'
+    },
+    {
+      label: 'Neutral',
+      count: sentimentBuckets.neutral,
+      pct: totalSentiment ? Math.round((sentimentBuckets.neutral / totalSentiment) * 100) : 0,
+      color: '#f5bb3a'
+    },
+    {
+      label: 'Negative',
+      count: sentimentBuckets.negative,
+      pct: totalSentiment ? Math.round((sentimentBuckets.negative / totalSentiment) * 100) : 0,
+      color: '#f4665c'
+    }
   ];
 
-  const displayReviews = reviews.length > 0 ? reviews : sampleReviews;
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const displayReviews = normalizedQuery
+    ? reviews.filter((review: any) => {
+        const profileName = typeof review.profileId === 'object' ? review.profileId?.profileName : '';
+        return (
+          String(review.reviewerName || '').toLowerCase().includes(normalizedQuery) ||
+          String(review.reviewText || '').toLowerCase().includes(normalizedQuery) ||
+          String(profileName || '').toLowerCase().includes(normalizedQuery)
+        );
+      })
+    : reviews;
 
   return (
     <div>
@@ -900,32 +907,32 @@ function DashboardScreen({
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 14, marginBottom: 24 }}>
         <div style={cardStyle('blue')}>
           <div style={labelStyle}>Total Reviews</div>
-          <div style={valueStyle}>{totalReviews.toLocaleString() || '1,284'}</div>
-          <div style={{ fontSize: 12, color: '#20d9a0', marginBottom: 6 }}>↑ 12% this month</div>
+          <div style={valueStyle}>{totalReviews.toLocaleString()}</div>
+          <div style={{ fontSize: 12, color: '#8394b8', marginBottom: 6 }}>Live data</div>
           <Sparkline />
         </div>
         <div style={cardStyle('red')}>
           <div style={labelStyle}>Pending Reply</div>
-          <div style={valueStyle}>{pendingCount || 14}</div>
-          <div style={{ fontSize: 12, color: '#f4665c', marginBottom: 6 }}>↑ 3 new today</div>
+          <div style={valueStyle}>{pendingCount}</div>
+          <div style={{ fontSize: 12, color: '#8394b8', marginBottom: 6 }}>Live data</div>
           <Sparkline color="#f4665c" />
         </div>
         <div style={cardStyle('yellow')}>
           <div style={labelStyle}>Avg. Rating</div>
-          <div style={valueStyle}>{avgRating.toFixed(1) || '4.3'} ★</div>
-          <div style={{ fontSize: 12, color: '#20d9a0', marginBottom: 6 }}>↑ 0.2 vs last month</div>
+          <div style={valueStyle}>{avgRating.toFixed(1)} ★</div>
+          <div style={{ fontSize: 12, color: '#8394b8', marginBottom: 6 }}>Live data</div>
           <Sparkline color="#f5bb3a" />
         </div>
         <div style={cardStyle('green')}>
           <div style={labelStyle}>Response Rate</div>
-          <div style={valueStyle}>{responseRate || 89}%</div>
-          <div style={{ fontSize: 12, color: '#20d9a0', marginBottom: 6 }}>↑ 5% improvement</div>
+          <div style={valueStyle}>{responseRate}%</div>
+          <div style={{ fontSize: 12, color: '#8394b8', marginBottom: 6 }}>Live data</div>
           <Sparkline color="#20d9a0" />
         </div>
         <div style={cardStyle('purple')}>
           <div style={labelStyle}>Auto-posted Today</div>
-          <div style={valueStyle}>31</div>
-          <div style={{ fontSize: 12, color: '#8394b8', marginBottom: 6 }}>of 34 reviews</div>
+          <div style={valueStyle}>{reviews.filter((r: any) => r.status === 'RESPONDED').length}</div>
+          <div style={{ fontSize: 12, color: '#8394b8', marginBottom: 6 }}>responses posted</div>
           <Sparkline color="#9b6fff" />
         </div>
       </div>
@@ -975,41 +982,39 @@ function DashboardScreen({
           <div style={cardStyle()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 18 }}>
               <span style={titleStyle}>Sentiment Breakdown</span>
-              <span style={{ fontSize: 11, color: '#4d5f82' }}>Last 30 days</span>
+              <span style={{ fontSize: 11, color: '#4d5f82' }}>Live</span>
             </div>
-            {[
-              { label: 'Positive', pct: 65, color: '#20d9a0' },
-              { label: 'Neutral', pct: 23, color: '#f5bb3a' },
-              { label: 'Negative', pct: 12, color: '#f4665c' },
-            ].map((item) => (
+            {sentimentRows.map((item) => (
               <div key={item.label} style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
-                <span style={{ fontSize: 12, color: '#8394b8', width: 70 }}>{item.label}</span>
+                <span style={{ fontSize: 12, color: '#8394b8', width: 80 }}>{item.label}</span>
                 <div style={{ flex: 1, height: 7, background: 'rgba(255,255,255,0.06)', borderRadius: 4, overflow: 'hidden' }}>
                   <div style={{ height: '100%', width: `${item.pct}%`, background: `linear-gradient(90deg, ${item.color}, ${item.color}88)`, borderRadius: 4 }} />
                 </div>
-                <span style={{ fontSize: 12, fontWeight: 600, width: 36, textAlign: 'right', color: item.color }}>{item.pct}%</span>
+                <span style={{ fontSize: 12, fontWeight: 600, width: 52, textAlign: 'right', color: item.color }}>{item.pct}% ({item.count})</span>
               </div>
             ))}
+            {reviews.length === 0 && (
+              <div style={{ fontSize: 12, color: '#4d5f82' }}>No reviews yet. Add profiles and sync to see sentiment data.</div>
+            )}
           </div>
 
           {/* Activity */}
           <div style={{ ...cardStyle(), flex: 1 }}>
             <div style={{ marginBottom: 18 }}><span style={titleStyle}>Activity</span></div>
-            {[
-              { dot: '#20d9a0', text: 'Auto-replied to <strong>Rahul Sharma\'s</strong> 5★ review on Google', time: '2 min ago' },
-              { dot: '#f4665c', text: '<strong>Negative review</strong> flagged from Priya Mehta — awaiting approval', time: '18 min ago' },
-              { dot: '#4f80ff', text: 'Profile <strong>Zestful Kitchen — CP</strong> synced successfully', time: '35 min ago' },
-              { dot: '#f5bb3a', text: 'New review from <strong>Dev Kapoor</strong> (4★) on Zomato', time: '1 hr ago' },
-              { dot: '#20d9a0', text: '12 reviews auto-responded in <strong>morning batch</strong>', time: '3 hr ago' },
-            ].map((item, i) => (
+            {notifications.slice(0, 5).map((item: any, i: number) => (
               <div key={i} style={{ display: 'flex', gap: 12, padding: '10px 0', borderBottom: i < 4 ? '1px solid rgba(255,255,255,0.07)' : 'none' }}>
-                <div style={{ width: 8, height: 8, borderRadius: '50%', background: item.dot, marginTop: 5, flexShrink: 0 }} />
+                <div style={{ width: 8, height: 8, borderRadius: '50%', background: item.isRead ? '#4d5f82' : '#4f80ff', marginTop: 5, flexShrink: 0 }} />
                 <div style={{ flex: 1 }}>
-                  <div style={{ fontSize: 12.5, color: '#8394b8', lineHeight: 1.5 }} dangerouslySetInnerHTML={{ __html: item.text }} />
-                  <div style={{ fontSize: 11, color: '#4d5f82', marginTop: 2 }}>{item.time}</div>
+                  <div style={{ fontSize: 12.5, color: '#8394b8', lineHeight: 1.5 }}>{item.message}</div>
+                  <div style={{ fontSize: 11, color: '#4d5f82', marginTop: 2 }}>
+                    {item.createdAt ? formatDistanceToNow(new Date(item.createdAt), { addSuffix: true }) : 'just now'}
+                  </div>
                 </div>
               </div>
             ))}
+            {notifications.length === 0 && (
+              <div style={{ fontSize: 12, color: '#4d5f82' }}>No activity yet.</div>
+            )}
           </div>
         </div>
       </div>
@@ -1021,34 +1026,41 @@ function DashboardScreen({
           <span style={{ fontSize: 12, color: '#4f80ff', cursor: 'pointer' }} onClick={onOpenProfile}>Manage profiles →</span>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 12 }}>
-          {[
-            { icon: '🔵', name: 'GMB — CP', portal: 'Google My Business', rating: 4.5, reviews: 342 },
-            { icon: '🗺️', name: 'Maps — CP', portal: 'Google Maps', rating: 4.3, reviews: 218 },
-            { icon: '🍽️', name: 'Zomato — CP', portal: 'Zomato', rating: 4.0, reviews: 187 },
-            { icon: '🔵', name: 'GMB — Saket', portal: 'Google My Business', rating: 4.6, reviews: 301 },
-            { icon: '⭐', name: 'Yelp — CP', portal: 'Yelp', rating: 3.8, reviews: 236 },
-          ].map((profile, i) => (
-            <div key={i} style={{ background: '#121935', borderRadius: 10, padding: 14, textAlign: 'center', border: '1px solid rgba(255,255,255,0.07)' }}>
-              <div style={{ fontSize: 20, marginBottom: 6 }}>{profile.icon}</div>
-              <div style={{ fontSize: 12, fontWeight: 600, color: '#dde6f8', marginBottom: 4 }}>{profile.name}</div>
-              <div style={{ fontSize: 11, color: '#4d5f82', marginBottom: 8 }}>{profile.portal}</div>
-              <div style={{ fontFamily: "'Sora', sans-serif", fontSize: 18, fontWeight: 700, color: profile.rating >= 4 ? '#20d9a0' : profile.rating >= 3.5 ? '#f5bb3a' : '#f4665c' }}>
-                {profile.rating}★
+          {profiles.slice(0, 5).map((profile: any) => {
+            const profileReviews = reviews.filter((review: any) => {
+              const profileId = typeof review.profileId === 'string' ? review.profileId : review.profileId?._id;
+              return String(profileId) === String(profile._id);
+            });
+            const avg = profileReviews.length
+              ? profileReviews.reduce((sum: number, review: any) => sum + (review.rating || 0), 0) / profileReviews.length
+              : 0;
+            return (
+            <div key={profile._id} style={{ background: '#121935', borderRadius: 10, padding: 14, textAlign: 'center', border: '1px solid rgba(255,255,255,0.07)' }}>
+              <div style={{ fontSize: 20, marginBottom: 6 }}>{profile.portalType?.includes('GOOGLE') ? '🔵' : profile.portalType === 'ZOMATO' ? '🍽️' : profile.portalType === 'YELP' ? '⭐' : '🌐'}</div>
+              <div style={{ fontSize: 12, fontWeight: 600, color: '#dde6f8', marginBottom: 4 }}>{profile.profileName}</div>
+              <div style={{ fontSize: 11, color: '#4d5f82', marginBottom: 8 }}>{profile.portalType?.replace('_', ' ')}</div>
+              <div style={{ fontFamily: "'Sora', sans-serif", fontSize: 18, fontWeight: 700, color: avg >= 4 ? '#20d9a0' : avg >= 3.5 ? '#f5bb3a' : '#f4665c' }}>
+                {avg ? avg.toFixed(1) : '0.0'}★
               </div>
-              <div style={{ fontSize: 10.5, color: '#4d5f82', marginTop: 3 }}>{profile.reviews} reviews</div>
+              <div style={{ fontSize: 10.5, color: '#4d5f82', marginTop: 3 }}>{profileReviews.length} reviews</div>
             </div>
-          ))}
+          )})}
         </div>
+        {profiles.length === 0 && (
+          <div style={{ fontSize: 12, color: '#4d5f82' }}>No profiles connected yet.</div>
+        )}
       </div>
     </div>
   );
 }
 
 // Reviews Screen
-function ReviewsScreen({ onOpenReview }: { onOpenReview: (review: any) => void }) {
+function ReviewsScreen({ onOpenReview, searchQuery }: { onOpenReview: (review: any) => void; searchQuery: string }) {
   const queryClient = useQueryClient();
   const [statusFilter, setStatusFilter] = useState('all');
+  const [portalFilter, setPortalFilter] = useState('all');
   const { data: reviewsData } = useQuery({ queryKey: ['reviews', { limit: 100 }], queryFn: () => getReviews({ limit: 100 }) });
+  const { data: profilesData } = useQuery({ queryKey: ['profiles'], queryFn: getProfiles });
   
   const ignoreMutation = useMutation({
     mutationFn: ignoreReview,
@@ -1058,15 +1070,20 @@ function ReviewsScreen({ onOpenReview }: { onOpenReview: (review: any) => void }
     }
   });
 
-  const sampleReviews = [
-    { _id: '1', reviewerName: 'Rahul Sharma', rating: 5, reviewText: 'Absolutely love the ambiance and the food quality here. The staff is very polite and professional. Will definitely visit again! The butter chicken was out of this world.', portalType: 'GOOGLE_MY_BUSINESS', status: 'PENDING', sentiment: 'POSITIVE', createdAt: new Date() },
-    { _id: '2', reviewerName: 'Priya Mehta', rating: 2, reviewText: 'Waited over 45 minutes for our order. The food was cold when it arrived and no one apologized. Very disappointing experience.', portalType: 'GOOGLE_MAPS', status: 'PENDING', sentiment: 'NEGATIVE', createdAt: new Date(Date.now() - 18*60000) },
-    { _id: '3', reviewerName: 'Dev Kapoor', rating: 4, reviewText: 'Nice place overall. Good food. Service can be a bit faster but not bad. Biryani was excellent! Would come back.', portalType: 'ZOMATO', status: 'RESPONDED', sentiment: 'POSITIVE', createdAt: new Date(Date.now() - 60*60000) },
-    { _id: '4', reviewerName: 'Monica W.', rating: 3, reviewText: 'Not sure how I feel about this place. The starters were great but the main course was average.', portalType: 'YELP', status: 'IGNORED', sentiment: 'NEUTRAL', createdAt: new Date(Date.now() - 180*60000) },
-  ];
-
-  const reviews = reviewsData?.reviews || sampleReviews;
-  const filtered = statusFilter === 'all' ? reviews : reviews.filter((r: any) => r.status === statusFilter.toUpperCase());
+  const reviews = reviewsData?.reviews || [];
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const filtered = reviews.filter((r: any) => {
+    const statusOk = statusFilter === 'all' || r.status === statusFilter.toUpperCase();
+    const profileId = typeof r.profileId === 'string' ? r.profileId : r.profileId?._id;
+    const portalOk = portalFilter === 'all' || String(profileId) === portalFilter;
+    const profileName = typeof r.profileId === 'object' ? r.profileId?.profileName : '';
+    const searchOk =
+      !normalizedQuery ||
+      String(r.reviewerName || '').toLowerCase().includes(normalizedQuery) ||
+      String(r.reviewText || '').toLowerCase().includes(normalizedQuery) ||
+      String(profileName || '').toLowerCase().includes(normalizedQuery);
+    return statusOk && portalOk && searchOk;
+  });
   const pendingCount = reviews.filter((r: any) => r.status === 'PENDING').length;
 
   return (
@@ -1089,12 +1106,13 @@ function ReviewsScreen({ onOpenReview }: { onOpenReview: (review: any) => void }
             </button>
           ))}
         </div>
-        <select style={selectStyle}>
-          <option>All Portals</option>
-          <option>Google My Business</option>
-          <option>Google Maps</option>
-          <option>Zomato</option>
-          <option>Yelp</option>
+        <select style={selectStyle} value={portalFilter} onChange={(e) => setPortalFilter(e.target.value)}>
+          <option value="all">All Portals</option>
+          {(profilesData?.profiles || []).map((profile: any) => (
+            <option key={profile._id} value={profile._id}>
+              {profile.profileName}
+            </option>
+          ))}
         </select>
         <select style={selectStyle}>
           <option>All Sentiments</option>
@@ -1157,13 +1175,13 @@ function ReviewsScreen({ onOpenReview }: { onOpenReview: (review: any) => void }
 }
 
 // Profiles Screen
-function ProfilesScreen({ onOpenAddModal }: { onOpenAddModal: () => void }) {
+function ProfilesScreen({ onOpenAddModal, searchQuery }: { onOpenAddModal: () => void; searchQuery: string }) {
   const queryClient = useQueryClient();
   const { data: profilesData } = useQuery({ queryKey: ['profiles'], queryFn: getProfiles });
   const [syncingProfileId, setSyncingProfileId] = useState<string | null>(null);
   
   const updateMutation = useMutation({
-    mutationFn: updateProfile,
+    mutationFn: ({ id, data }: { id: string; data: any }) => updateProfile(id, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['profiles'] });
       toast.success('Profile updated!');
@@ -1178,22 +1196,26 @@ function ProfilesScreen({ onOpenAddModal }: { onOpenAddModal: () => void }) {
     }
   });
 
-  // Sample profiles
-  const sampleProfiles = [
-    { _id: '1', portalType: 'GOOGLE_MY_BUSINESS', profileName: 'Zestful Kitchen — CP', profileUrl: 'maps.google.com/...connaught-place', isActive: true, reviewCount: 342, avgRating: 4.5, responseRate: 91, lastSyncedAt: new Date() },
-    { _id: '2', portalType: 'GOOGLE_MAPS', profileName: 'Zestful Kitchen — Maps', profileUrl: 'google.com/maps/place/zestful-kitchen', isActive: true, reviewCount: 218, avgRating: 4.3, responseRate: 88, lastSyncedAt: new Date() },
-    { _id: '3', portalType: 'ZOMATO', profileName: 'Zestful Kitchen — Zomato', profileUrl: 'zomato.com/delhi/zestful-kitchen-cp', isActive: true, reviewCount: 187, avgRating: 4.0, responseRate: 84, lastSyncedAt: new Date() },
-    { _id: '4', portalType: 'YELP', profileName: 'Zestful Kitchen — Yelp', profileUrl: 'yelp.com/biz/zestful-kitchen-delhi', isActive: true, reviewCount: 236, avgRating: 3.8, responseRate: 79, lastSyncedAt: new Date() },
-    { _id: '5', portalType: 'GOOGLE_MY_BUSINESS', profileName: 'Zestful Kitchen — Saket', profileUrl: 'maps.google.com/...saket-branch', isActive: true, reviewCount: 301, avgRating: 4.6, responseRate: 93, lastSyncedAt: new Date() },
-  ];
-
-  const profiles = profilesData?.profiles || sampleProfiles;
+  const profiles = (profilesData?.profiles || []).filter((profile: any) => {
+    const normalizedQuery = searchQuery.trim().toLowerCase();
+    if (!normalizedQuery) return true;
+    return (
+      String(profile.profileName || '').toLowerCase().includes(normalizedQuery) ||
+      String(profile.profileUrl || '').toLowerCase().includes(normalizedQuery) ||
+      String(profile.portalType || '').toLowerCase().includes(normalizedQuery)
+    );
+  });
 
   const handleSyncProfile = async (profileId: string) => {
     setSyncingProfileId(profileId);
     try {
-      // TODO: wire to actual sync profile API endpoint.
-      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await syncProfile(profileId);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['profiles'] }),
+        queryClient.invalidateQueries({ queryKey: ['reviews'] }),
+        queryClient.invalidateQueries({ queryKey: ['analytics'] }),
+        queryClient.invalidateQueries({ queryKey: ['notifications'] })
+      ]);
       toast.success('Profile synced successfully');
     } catch {
       toast.error('Profile sync failed');
@@ -1286,6 +1308,25 @@ function ProfilesScreen({ onOpenAddModal }: { onOpenAddModal: () => void }) {
 function AnalyticsScreen() {
   const [range, setRange] = useState('7d');
   const { data: analyticsData } = useQuery({ queryKey: ['analytics', range], queryFn: () => getAnalytics(range) });
+  const { data: profilesData } = useQuery({ queryKey: ['profiles'], queryFn: getProfiles });
+  const { data: reviewsData } = useQuery({ queryKey: ['reviews', { limit: 500 }], queryFn: () => getReviews({ limit: 500 }) });
+  const profiles = profilesData?.profiles || [];
+  const reviews = reviewsData?.reviews || [];
+  const sentiment = reviews.reduce(
+    (acc: { positive: number; neutral: number; negative: number }, review: any) => {
+      const value = String(review.sentiment || '').toLowerCase();
+      if (value === 'positive') acc.positive += 1;
+      else if (value === 'negative') acc.negative += 1;
+      else acc.neutral += 1;
+      return acc;
+    },
+    { positive: 0, neutral: 0, negative: 0 }
+  );
+  const totalSentiment = sentiment.positive + sentiment.neutral + sentiment.negative;
+  const positivePct = totalSentiment ? Math.round((sentiment.positive / totalSentiment) * 100) : 0;
+  const neutralPct = totalSentiment ? Math.round((sentiment.neutral / totalSentiment) * 100) : 0;
+  const negativePct = totalSentiment ? Math.round((sentiment.negative / totalSentiment) * 100) : 0;
+  const autoRespondedCount = reviews.filter((review: any) => review.status === 'RESPONDED').length;
 
   return (
     <div>
@@ -1313,40 +1354,30 @@ function AnalyticsScreen() {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 14, marginBottom: 24 }}>
         <div style={cardStyle('blue')}>
           <div style={labelStyle}>Total Reviews (30d)</div>
-          <div style={valueStyle}>{analyticsData?.totalReviews || 284}</div>
-          <div style={{ fontSize: 12, color: '#20d9a0' }}>↑ 18% vs prev</div>
+          <div style={valueStyle}>{analyticsData?.totalReviews || 0}</div>
+          <div style={{ fontSize: 12, color: '#8394b8' }}>Live data</div>
         </div>
         <div style={cardStyle('green')}>
           <div style={labelStyle}>Avg Response Time</div>
-          <div style={valueStyle}>4.2m</div>
-          <div style={{ fontSize: 12, color: '#20d9a0' }}>↓ 1.8m faster</div>
+          <div style={valueStyle}>-</div>
+          <div style={{ fontSize: 12, color: '#8394b8' }}>Not tracked yet</div>
         </div>
         <div style={cardStyle('yellow')}>
           <div style={labelStyle}>Positive Rate</div>
-          <div style={valueStyle}>65%</div>
-          <div style={{ fontSize: 12, color: '#20d9a0' }}>↑ 4% vs prev</div>
+          <div style={valueStyle}>{positivePct}%</div>
+          <div style={{ fontSize: 12, color: '#8394b8' }}>{sentiment.positive} positive reviews</div>
         </div>
         <div style={cardStyle('purple')}>
           <div style={labelStyle}>AI Auto-replied</div>
-          <div style={valueStyle}>91%</div>
-          <div style={{ fontSize: 12, color: '#8394b8' }}>of all responses</div>
+          <div style={valueStyle}>{analyticsData?.responseRate || 0}%</div>
+          <div style={{ fontSize: 12, color: '#8394b8' }}>{autoRespondedCount} responded reviews</div>
         </div>
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 280px', gap: 18, marginBottom: 18 }}>
         <div style={cardStyle()}>
           <div style={{ marginBottom: 18 }}><span style={titleStyle}>Review Volume — Last 7 Days</span></div>
-          <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8, height: 120 }}>
-            {[
-              { day: 'Mon', height: 60 }, { day: 'Tue', height: 90 }, { day: 'Wed', height: 50 },
-              { day: 'Thu', height: 110 }, { day: 'Fri', height: 95 }, { day: 'Sat', height: 118 }, { day: 'Sun', height: 80 }
-            ].map((d, i) => (
-              <div key={i} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 5 }}>
-                <div style={{ width: '100%', background: '#4f80ff', borderRadius: '4px 4px 0 0', height: d.height, opacity: 0.8, minHeight: 4 }} />
-                <div style={{ fontSize: 10.5, color: '#4d5f82' }}>{d.day}</div>
-              </div>
-            ))}
-          </div>
+          <div style={{ fontSize: 12, color: '#4d5f82' }}>Detailed day-wise chart will appear once time-series analytics is available.</div>
         </div>
 
         <div style={cardStyle()}>
@@ -1360,15 +1391,15 @@ function AnalyticsScreen() {
                 <circle cx="60" cy="60" r="44" fill="none" stroke="#f4665c" strokeWidth="16" strokeDasharray="33 275.9" strokeDashoffset="-243"/>
               </svg>
               <div style={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', textAlign: 'center' }}>
-                <div style={{ fontFamily: "'Sora', sans-serif", fontSize: 22, fontWeight: 700, color: '#dde6f8', lineHeight: 1 }}>65%</div>
+                <div style={{ fontFamily: "'Sora', sans-serif", fontSize: 22, fontWeight: 700, color: '#dde6f8', lineHeight: 1 }}>{positivePct}%</div>
                 <div style={{ fontSize: 10, color: '#4d5f82', marginTop: 2 }}>Positive</div>
               </div>
             </div>
           </div>
           {[
-            { label: 'Positive', pct: 65, color: '#20d9a0' },
-            { label: 'Neutral', pct: 23, color: '#f5bb3a' },
-            { label: 'Negative', pct: 12, color: '#f4665c' },
+            { label: 'Positive', pct: positivePct, color: '#20d9a0' },
+            { label: 'Neutral', pct: neutralPct, color: '#f5bb3a' },
+            { label: 'Negative', pct: negativePct, color: '#f4665c' },
           ].map((item) => (
             <div key={item.label} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12.5, marginTop: 8 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
@@ -1394,37 +1425,46 @@ function AnalyticsScreen() {
             </tr>
           </thead>
           <tbody>
-            {[
-              { name: 'Zestful Kitchen — CP', portal: 'Google My Business', reviews: 89, rating: 4.5, rate: 91, auto: true, sentiment: 70 },
-              { name: 'Zestful Kitchen — Maps', portal: 'Google Maps', reviews: 64, rating: 4.3, rate: 88, auto: true, sentiment: 62 },
-              { name: 'Zestful Kitchen — Zomato', portal: 'Zomato', reviews: 54, rating: 4.0, rate: 84, auto: false, sentiment: 55 },
-              { name: 'Zestful Kitchen — Saket', portal: 'Google My Business', reviews: 76, rating: 4.6, rate: 93, auto: true, sentiment: 78 },
-              { name: 'Zestful Kitchen — Yelp', portal: 'Yelp', reviews: 41, rating: 3.8, rate: 79, auto: false, sentiment: 40 },
-            ].map((p, i) => (
-              <tr key={i}>
-                <td style={{ padding: 10, fontSize: 12.5, color: '#dde6f8', borderBottom: '1px solid rgba(255,255,255,0.07)' }}><strong>{p.name}</strong></td>
-                <td style={{ padding: 10, fontSize: 12.5, color: '#8394b8', borderBottom: '1px solid rgba(255,255,255,0.07)' }}>{p.portal}</td>
-                <td style={{ padding: 10, fontSize: 12.5, color: '#8394b8', borderBottom: '1px solid rgba(255,255,255,0.07)' }}>{p.reviews}</td>
+            {profiles.map((p: any) => {
+              const profileReviews = reviews.filter((review: any) => {
+                const profileId = typeof review.profileId === 'string' ? review.profileId : review.profileId?._id;
+                return String(profileId) === String(p._id);
+              });
+              const profileAvgRating = profileReviews.length
+                ? profileReviews.reduce((sum: number, review: any) => sum + (review.rating || 0), 0) / profileReviews.length
+                : 0;
+              const responded = profileReviews.filter((review: any) => review.status === 'RESPONDED').length;
+              const profileResponseRate = profileReviews.length ? Math.round((responded / profileReviews.length) * 100) : 0;
+              const pos = profileReviews.filter((review: any) => String(review.sentiment || '').toLowerCase() === 'positive').length;
+              const profileSentiment = profileReviews.length ? Math.round((pos / profileReviews.length) * 100) : 0;
+              return (
+              <tr key={p._id}>
+                <td style={{ padding: 10, fontSize: 12.5, color: '#dde6f8', borderBottom: '1px solid rgba(255,255,255,0.07)' }}><strong>{p.profileName}</strong></td>
+                <td style={{ padding: 10, fontSize: 12.5, color: '#8394b8', borderBottom: '1px solid rgba(255,255,255,0.07)' }}>{p.portalType?.replace('_', ' ')}</td>
+                <td style={{ padding: 10, fontSize: 12.5, color: '#8394b8', borderBottom: '1px solid rgba(255,255,255,0.07)' }}>{profileReviews.length}</td>
                 <td style={{ padding: 10, borderBottom: '1px solid rgba(255,255,255,0.07)' }}>
-                  <span style={{ padding: '2px 8px', borderRadius: 6, fontSize: 12, fontWeight: 600, background: p.rating >= 4 ? 'rgba(32,217,160,0.10)' : p.rating >= 3.5 ? 'rgba(245,187,58,0.10)' : 'rgba(244,102,92,0.10)', color: p.rating >= 4 ? '#20d9a0' : p.rating >= 3.5 ? '#f5bb3a' : '#f4665c' }}>
-                    {p.rating} ★
+                  <span style={{ padding: '2px 8px', borderRadius: 6, fontSize: 12, fontWeight: 600, background: profileAvgRating >= 4 ? 'rgba(32,217,160,0.10)' : profileAvgRating >= 3.5 ? 'rgba(245,187,58,0.10)' : 'rgba(244,102,92,0.10)', color: profileAvgRating >= 4 ? '#20d9a0' : profileAvgRating >= 3.5 ? '#f5bb3a' : '#f4665c' }}>
+                    {profileAvgRating ? profileAvgRating.toFixed(1) : '0.0'} ★
                   </span>
                 </td>
-                <td style={{ padding: 10, fontSize: 12.5, color: '#8394b8', borderBottom: '1px solid rgba(255,255,255,0.07)' }}>{p.rate}%</td>
+                <td style={{ padding: 10, fontSize: 12.5, color: '#8394b8', borderBottom: '1px solid rgba(255,255,255,0.07)' }}>{profileResponseRate}%</td>
                 <td style={{ padding: 10, borderBottom: '1px solid rgba(255,255,255,0.07)' }}>
-                  <span style={{ padding: '2px 8px', borderRadius: 6, fontSize: 10.5, fontWeight: 600, background: p.auto ? 'rgba(155,111,255,0.12)' : 'rgba(32,217,160,0.08)', color: p.auto ? '#b48fff' : '#20d9a0' }}>
-                    {p.auto ? 'On' : 'Off'}
+                  <span style={{ padding: '2px 8px', borderRadius: 6, fontSize: 10.5, fontWeight: 600, background: 'rgba(155,111,255,0.12)', color: '#b48fff' }}>
+                    n/a
                   </span>
                 </td>
                 <td style={{ padding: 10, borderBottom: '1px solid rgba(255,255,255,0.07)' }}>
                   <div style={{ width: 100, height: 5, background: 'rgba(255,255,255,0.06)', borderRadius: 4, overflow: 'hidden' }}>
-                    <div style={{ height: '100%', width: `${p.sentiment}%`, background: p.sentiment >= 60 ? '#20d9a0' : p.sentiment >= 40 ? '#f5bb3a' : '#f4665c', borderRadius: 4 }} />
+                    <div style={{ height: '100%', width: `${profileSentiment}%`, background: profileSentiment >= 60 ? '#20d9a0' : profileSentiment >= 40 ? '#f5bb3a' : '#f4665c', borderRadius: 4 }} />
                   </div>
                 </td>
               </tr>
-            ))}
+            )})}
           </tbody>
         </table>
+        {profiles.length === 0 && (
+          <div style={{ fontSize: 12, color: '#4d5f82', marginTop: 10 }}>No profile data available yet.</div>
+        )}
       </div>
     </div>
   );
@@ -1443,16 +1483,7 @@ function NotificationsScreen() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['notifications'] })
   });
 
-  const sampleNotifications = [
-    { _id: '1', type: 'NEGATIVE_REVIEW', message: 'Priya Mehta left a 2-star review on Google Maps', portal: 'Google Maps', time: '18 min ago', isRead: false },
-    { _id: '2', type: 'NEW_REVIEW', message: 'Rahul Sharma left a 5-star review on Google My Business', portal: 'GMB', time: '5 min ago', isRead: false },
-    { _id: '3', type: 'RESPONSE_POSTED', message: 'AI auto-posted response to Dev Kapoor\'s review on Zomato', portal: 'Zomato', time: '1 hr ago', isRead: false },
-    { _id: '4', type: 'CREDENTIAL_EXPIRY', message: 'Profile Zestful Kitchen — Yelp credentials may have expired', portal: 'System', time: '2 hr ago', isRead: false },
-    { _id: '5', type: 'BATCH_COMPLETE', message: 'Morning batch complete — 12 reviews auto-responded', portal: 'System', time: '3 hr ago', isRead: true },
-    { _id: '6', type: 'WEEKLY_REPORT', message: 'Weekly report ready: Rating improved from 4.1 → 4.3', portal: 'Analytics', time: 'Yesterday', isRead: true },
-  ];
-
-  const notifications = notificationsData?.notifications || sampleNotifications;
+  const notifications = notificationsData?.notifications || [];
   const unreadCount = notifications.filter((n: any) => !n.isRead).length;
 
   const getIcon = (type: string) => {
@@ -1513,6 +1544,8 @@ function SettingsScreen({ onLogout: _onLogout, initialTab = 'gen' }: { onLogout:
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState(initialTab);
   const [orgName, setOrgName] = useState('');
+  const [aiModel, setAiModel] = useState('Claude 3.5 Sonnet (Recommended)');
+  const [customMessage, setCustomMessage] = useState('');
   const [industry, setIndustry] = useState('Restaurant / Food & Beverage');
   const [language, setLanguage] = useState('Auto-detect');
   const [syncFreq, setSyncFreq] = useState('Every 15 minutes');
@@ -1524,13 +1557,36 @@ function SettingsScreen({ onLogout: _onLogout, initialTab = 'gen' }: { onLogout:
   const [notifyNegative, setNotifyNegative] = useState(true);
   const [notifyResponse, setNotifyResponse] = useState(true);
   const [notifyWeekly, setNotifyWeekly] = useState(true);
+  const [inviteModalOpen, setInviteModalOpen] = useState(false);
+  const [editingMember, setEditingMember] = useState<any | null>(null);
+  const [memberName, setMemberName] = useState('');
+  const [memberEmail, setMemberEmail] = useState('');
+  const [memberDepartment, setMemberDepartment] = useState('');
+  const [memberRole, setMemberRole] = useState<'ADMIN' | 'MANAGER' | 'MEMBER'>('MEMBER');
+  const [profileName, setProfileName] = useState('');
+  const [profileEmail, setProfileEmail] = useState('');
+  const [profileRole, setProfileRole] = useState('MEMBER');
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
 
   const { data: settingsData } = useQuery({ queryKey: ['settings'], queryFn: getSettings });
+  const { data: teamData } = useQuery({ queryKey: ['team-members'], queryFn: getTeamMembers });
+  const currentUserRole = settingsData?.user?.role || 'MEMBER';
 
   useEffect(() => {
     if (settingsData?.organization?.name) {
       setOrgName(settingsData.organization.name);
     }
+    if (settingsData?.organization?.aiModel) {
+      setAiModel(settingsData.organization.aiModel);
+    }
+    if (settingsData?.organization?.customMessage !== undefined) {
+      setCustomMessage(settingsData.organization.customMessage);
+    }
+    if (settingsData?.user?.name) setProfileName(settingsData.user.name);
+    if (settingsData?.user?.email) setProfileEmail(settingsData.user.email);
+    if (settingsData?.user?.role) setProfileRole(settingsData.user.role);
   }, [settingsData]);
 
   useEffect(() => {
@@ -1547,10 +1603,76 @@ function SettingsScreen({ onLogout: _onLogout, initialTab = 'gen' }: { onLogout:
   });
 
   const handleSave = () => {
-    updateMutation.mutate({ organizationName: orgName });
+    updateMutation.mutate({ organizationName: orgName, aiModel, customMessage });
   };
 
+  const inviteMutation = useMutation({
+    mutationFn: inviteTeamMember,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['team-members'] });
+      toast.success('Team member invited');
+      setInviteModalOpen(false);
+      setMemberName('');
+      setMemberEmail('');
+      setMemberDepartment('');
+      setMemberRole('MEMBER');
+    },
+    onError: (err: any) => toast.error(err?.response?.data?.error || 'Failed to invite member')
+  });
+
+  const updateMemberMutation = useMutation({
+    mutationFn: ({ id, data }: { id: string; data: any }) => updateTeamMember(id, data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['team-members'] });
+      toast.success('Member updated');
+      setEditingMember(null);
+    },
+    onError: (err: any) => toast.error(err?.response?.data?.error || 'Failed to update member')
+  });
+
+  const deleteMemberMutation = useMutation({
+    mutationFn: deleteTeamMember,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['team-members'] });
+      toast.success('Member removed');
+    },
+    onError: (err: any) => toast.error(err?.response?.data?.error || 'Failed to remove member')
+  });
+
+  const updateProfileMutation = useMutation({
+    mutationFn: updateMyProfile,
+    onSuccess: (data: any) => {
+      queryClient.invalidateQueries({ queryKey: ['settings'] });
+      toast.success('Profile updated');
+      try {
+        const stored = localStorage.getItem('replyiq-auth');
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          if (parsed?.state?.user && data?.user) {
+            parsed.state.user = { ...parsed.state.user, ...data.user };
+            localStorage.setItem('replyiq-auth', JSON.stringify(parsed));
+          }
+        }
+      } catch {
+        // noop
+      }
+    },
+    onError: (err: any) => toast.error(err?.response?.data?.error || 'Failed to update profile')
+  });
+
+  const changePasswordMutation = useMutation({
+    mutationFn: changeMyPassword,
+    onSuccess: () => {
+      toast.success('Password changed successfully');
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmNewPassword('');
+    },
+    onError: (err: any) => toast.error(err?.response?.data?.error || 'Failed to change password')
+  });
+
   const tabs = [
+    { id: 'profile', label: 'My Profile' },
     { id: 'gen', label: 'General' },
     { id: 'ai', label: 'AI & Responses' },
     { id: 'notifs', label: 'Notifications' },
@@ -1581,6 +1703,76 @@ function SettingsScreen({ onLogout: _onLogout, initialTab = 'gen' }: { onLogout:
 
       {/* Settings Content */}
       <div>
+        {/* My Profile */}
+        {activeTab === 'profile' && (
+          <>
+            <div style={sectionStyle}>
+              <div style={sectionTitleStyle}>My Profile</div>
+              <div style={sectionDescStyle}>Update your personal details used for account access.</div>
+              <div style={{ marginBottom: 16 }}>
+                <label style={labelStyle2}>Name</label>
+                <input value={profileName} onChange={(e) => setProfileName(e.target.value)} style={inputStyle} />
+              </div>
+              <div style={{ marginBottom: 16 }}>
+                <label style={labelStyle2}>Email</label>
+                <input type="email" value={profileEmail} onChange={(e) => setProfileEmail(e.target.value)} style={inputStyle} />
+              </div>
+              <div style={{ marginBottom: 16 }}>
+                <label style={labelStyle2}>Assigned Role</label>
+                <input value={profileRole} style={{ ...inputStyle, opacity: 0.8 }} disabled />
+              </div>
+              <button
+                style={primaryBtnStyle}
+                onClick={() => {
+                  if (!profileName.trim() || !profileEmail.trim()) {
+                    toast.error('Name and email are required');
+                    return;
+                  }
+                  updateProfileMutation.mutate({ name: profileName.trim(), email: profileEmail.trim() });
+                }}
+              >
+                Save Profile
+              </button>
+            </div>
+            <div style={sectionStyle}>
+              <div style={sectionTitleStyle}>Reset Password</div>
+              <div style={sectionDescStyle}>Change your password securely.</div>
+              <div style={{ marginBottom: 12 }}>
+                <label style={labelStyle2}>Current Password</label>
+                <input type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} style={inputStyle} />
+              </div>
+              <div style={{ marginBottom: 12 }}>
+                <label style={labelStyle2}>New Password</label>
+                <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} style={inputStyle} />
+              </div>
+              <div style={{ marginBottom: 16 }}>
+                <label style={labelStyle2}>Confirm New Password</label>
+                <input type="password" value={confirmNewPassword} onChange={(e) => setConfirmNewPassword(e.target.value)} style={inputStyle} />
+              </div>
+              <button
+                style={primaryBtnStyle}
+                onClick={() => {
+                  if (!currentPassword || !newPassword || !confirmNewPassword) {
+                    toast.error('Please fill all password fields');
+                    return;
+                  }
+                  if (newPassword.length < 6) {
+                    toast.error('New password must be at least 6 characters');
+                    return;
+                  }
+                  if (newPassword !== confirmNewPassword) {
+                    toast.error('New passwords do not match');
+                    return;
+                  }
+                  changePasswordMutation.mutate({ currentPassword, newPassword });
+                }}
+              >
+                Update Password
+              </button>
+            </div>
+          </>
+        )}
+
         {/* General */}
         {activeTab === 'gen' && (
           <>
@@ -1646,15 +1838,23 @@ function SettingsScreen({ onLogout: _onLogout, initialTab = 'gen' }: { onLogout:
             <div style={sectionDescStyle}>Customize how the AI generates responses to customer reviews.</div>
             <div style={{ marginBottom: 16 }}>
               <label style={labelStyle2}>AI Model</label>
-              <select style={inputStyle}>
+              <select style={inputStyle} value={aiModel} onChange={(e) => setAiModel(e.target.value)}>
                 <option>Claude 3.5 Sonnet (Recommended)</option>
                 <option>Claude 3 Haiku (Faster)</option>
                 <option>GPT-4o</option>
+                <option>Llama 3.1 8B (Free)</option>
+                <option>Mistral 7B Instruct (Free)</option>
+                <option>Gemma 2 9B (Free)</option>
               </select>
             </div>
             <div style={{ marginBottom: 16 }}>
               <label style={labelStyle2}>Business Persona</label>
-              <input style={inputStyle} defaultValue="We are a warm, welcoming restaurant known for authentic Indian cuisine in the heart of Delhi." />
+              <input
+                style={inputStyle}
+                value={customMessage}
+                onChange={(e) => setCustomMessage(e.target.value)}
+                placeholder="Add custom instruction for AI responses"
+              />
             </div>
             <div style={{ marginBottom: 16 }}>
               <label style={labelStyle2}>Response Tone</label>
@@ -1721,26 +1921,35 @@ function SettingsScreen({ onLogout: _onLogout, initialTab = 'gen' }: { onLogout:
             <div style={sectionTitleStyle}>Team Members</div>
             <div style={sectionDescStyle}>Manage who can access and respond to reviews in your organization.</div>
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 14 }}>
-              <button style={primaryBtnStyle}>+ Invite Member</button>
+              <button
+                style={primaryBtnStyle}
+                onClick={() => {
+                setEditingMember(null);
+                setMemberName('');
+                setMemberEmail('');
+                setMemberDepartment('');
+                setMemberRole('MEMBER');
+                setInviteModalOpen(true);
+              }}>+ Invite Member</button>
             </div>
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>
                 <tr>
-                  {['Member', 'Role', 'Joined', 'Status', 'Actions'].map((h) => (
+                  {['Member', 'Department', 'Role', 'Joined', 'Status', 'Actions'].map((h) => (
                     <th key={h} style={{ fontSize: 11, fontWeight: 600, color: '#4d5f82', textTransform: 'uppercase', letterSpacing: '.6px', padding: '8px 12px', textAlign: 'left', borderBottom: '1px solid rgba(255,255,255,0.07)' }}>{h}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
-                {[
-                  { name: 'Arjun Kapoor', email: 'arjun@zestfulkitchen.com', role: 'Admin', initials: 'AK', color: 'linear-gradient(135deg, #4f80ff, #9b6fff)' },
-                  { name: 'Riya Sharma', email: 'riya@zestfulkitchen.com', role: 'Manager', initials: 'RS', color: 'linear-gradient(135deg, #20d9a0, #0ef0b8)' },
-                  { name: 'Mihir Patel', email: 'mihir@zestfulkitchen.com', role: 'Member', initials: 'MP', color: 'linear-gradient(135deg, #f5bb3a, #ffd97a)' },
-                ].map((member, i) => (
-                  <tr key={i}>
+                {(teamData?.members || []).map((member: any) => {
+                  const initials = member.name?.split(' ').map((p: string) => p[0]).join('').slice(0, 2).toUpperCase() || 'TM';
+                  const adminCount = (teamData?.members || []).filter((m: any) => m.role === 'ADMIN').length;
+                  const disableDelete = member.role === 'ADMIN' && adminCount <= 1;
+                  return (
+                  <tr key={member._id}>
                     <td style={{ padding: 12, borderBottom: '1px solid rgba(255,255,255,0.07)' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                        <div style={{ width: 30, height: 30, borderRadius: '50%', background: member.color, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 700, color: '#fff' }}>{member.initials}</div>
+                        <div style={{ width: 30, height: 30, borderRadius: '50%', background: 'linear-gradient(135deg, #4f80ff, #9b6fff)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 700, color: '#fff' }}>{initials}</div>
                         <div>
                           <div style={{ fontSize: 13, fontWeight: 500, color: '#dde6f8' }}>{member.name}</div>
                           <div style={{ fontSize: 11.5, color: '#4d5f82' }}>{member.email}</div>
@@ -1748,15 +1957,47 @@ function SettingsScreen({ onLogout: _onLogout, initialTab = 'gen' }: { onLogout:
                       </div>
                     </td>
                     <td style={{ padding: 12, borderBottom: '1px solid rgba(255,255,255,0.07)' }}>
-                      <span style={{ padding: '2px 8px', borderRadius: 6, fontSize: 10.5, fontWeight: 600, background: member.role === 'Admin' ? 'rgba(79,128,255,0.12)' : member.role === 'Manager' ? 'rgba(32,217,160,0.10)' : 'rgba(245,187,58,0.10)', color: member.role === 'Admin' ? '#4f80ff' : member.role === 'Manager' ? '#20d9a0' : '#f5bb3a' }}>{member.role}</span>
+                      <span style={{ fontSize: 12.5, color: '#8394b8' }}>{member.department || '-'}</span>
                     </td>
-                    <td style={{ padding: 12, fontSize: 13, color: '#8394b8', borderBottom: '1px solid rgba(255,255,255,0.07)' }}>Jan 2024</td>
-                    <td style={{ padding: 12, borderBottom: '1px solid rgba(255,255,255,0.07)' }}><span style={{ padding: '2px 8px', borderRadius: 6, fontSize: 10.5, fontWeight: 600, background: 'rgba(32,217,160,0.10)', color: '#20d9a0' }}>Active</span></td>
-                    <td style={{ padding: 12, borderBottom: '1px solid rgba(255,255,255,0.07)' }}><button style={ghostBtnStyle}>Edit</button></td>
+                    <td style={{ padding: 12, borderBottom: '1px solid rgba(255,255,255,0.07)' }}>
+                      <span style={{ padding: '2px 8px', borderRadius: 6, fontSize: 10.5, fontWeight: 600, background: member.role === 'ADMIN' ? 'rgba(79,128,255,0.12)' : member.role === 'MANAGER' ? 'rgba(32,217,160,0.10)' : 'rgba(245,187,58,0.10)', color: member.role === 'ADMIN' ? '#4f80ff' : member.role === 'MANAGER' ? '#20d9a0' : '#f5bb3a' }}>{member.role}</span>
+                    </td>
+                    <td style={{ padding: 12, fontSize: 13, color: '#8394b8', borderBottom: '1px solid rgba(255,255,255,0.07)' }}>{member.createdAt ? new Date(member.createdAt).toLocaleDateString() : '-'}</td>
+                    <td style={{ padding: 12, borderBottom: '1px solid rgba(255,255,255,0.07)' }}><span style={{ padding: '2px 8px', borderRadius: 6, fontSize: 10.5, fontWeight: 600, background: member.status === 'ACTIVE' ? 'rgba(32,217,160,0.10)' : 'rgba(245,187,58,0.10)', color: member.status === 'ACTIVE' ? '#20d9a0' : '#f5bb3a' }}>{member.status}</span></td>
+                    <td style={{ padding: 12, borderBottom: '1px solid rgba(255,255,255,0.07)', display: 'flex', gap: 8 }}>
+                      <button
+                        style={ghostBtnStyle}
+                        disabled={currentUserRole !== 'ADMIN'}
+                        onClick={() => {
+                          if (currentUserRole !== 'ADMIN') return;
+                          setEditingMember(member);
+                          setMemberName(member.name);
+                          setMemberEmail(member.email);
+                          setMemberDepartment(member.department || '');
+                          setMemberRole(member.role || 'MEMBER');
+                          setInviteModalOpen(true);
+                        }}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        style={{ ...ghostBtnStyle, background: 'rgba(244,102,92,0.12)', color: '#f4665c', border: '1px solid rgba(244,102,92,0.25)', opacity: disableDelete || currentUserRole !== 'ADMIN' ? 0.5 : 1, cursor: disableDelete || currentUserRole !== 'ADMIN' ? 'not-allowed' : 'pointer' }}
+                        disabled={disableDelete || currentUserRole !== 'ADMIN'}
+                        onClick={() => {
+                          if (disableDelete || currentUserRole !== 'ADMIN') return;
+                          if (confirm('Delete this team member?')) deleteMemberMutation.mutate(member._id);
+                        }}
+                      >
+                        Delete
+                      </button>
+                    </td>
                   </tr>
-                ))}
+                )})}
               </tbody>
             </table>
+            {!(teamData?.members || []).length && (
+              <div style={{ fontSize: 12, color: '#4d5f82', marginTop: 12 }}>No team members added yet.</div>
+            )}
           </div>
         )}
 
@@ -1819,6 +2060,71 @@ function SettingsScreen({ onLogout: _onLogout, initialTab = 'gen' }: { onLogout:
                   <div style={{ fontFamily: "'Sora', sans-serif", fontSize: 20, fontWeight: 700, color: '#dde6f8' }}>{stat.value}</div>
                 </div>
               ))}
+            </div>
+          </div>
+        )}
+        {inviteModalOpen && (
+          <div style={modalOverlayStyle} onClick={() => setInviteModalOpen(false)}>
+            <div style={{ ...modalStyle, width: 480 }} onClick={(e) => e.stopPropagation()}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+                <div style={{ fontFamily: "'Sora', sans-serif", fontSize: 16, fontWeight: 600, color: '#dde6f8' }}>
+                  {editingMember ? 'Edit Team Member' : 'Invite Team Member'}
+                </div>
+                <button onClick={() => setInviteModalOpen(false)} style={modalCloseStyle}>✕</button>
+              </div>
+              <div style={{ marginBottom: 12 }}>
+                <label style={labelStyle2}>Name</label>
+                <input value={memberName} onChange={(e) => setMemberName(e.target.value)} style={inputStyle} />
+              </div>
+              <div style={{ marginBottom: 12 }}>
+                <label style={labelStyle2}>Email</label>
+                <input value={memberEmail} onChange={(e) => setMemberEmail(e.target.value)} type="email" style={inputStyle} />
+              </div>
+              <div style={{ marginBottom: 12 }}>
+                <label style={labelStyle2}>Department</label>
+                <input value={memberDepartment} onChange={(e) => setMemberDepartment(e.target.value)} style={inputStyle} />
+              </div>
+              {editingMember && currentUserRole === 'ADMIN' && (
+                <div style={{ marginBottom: 16 }}>
+                  <label style={labelStyle2}>Role</label>
+                  <select value={memberRole} onChange={(e) => setMemberRole(e.target.value as 'ADMIN' | 'MANAGER' | 'MEMBER')} style={inputStyle}>
+                    <option value="ADMIN">Admin</option>
+                    <option value="MANAGER">Manager</option>
+                    <option value="MEMBER">Member</option>
+                  </select>
+                </div>
+              )}
+              {!editingMember && (
+                <div style={{ marginBottom: 16, fontSize: 12, color: '#8394b8' }}>
+                  Default role for invited users: <strong style={{ color: '#dde6f8' }}>MEMBER</strong>
+                </div>
+              )}
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                <button style={ghostBtnStyle} onClick={() => setInviteModalOpen(false)}>Cancel</button>
+                <button
+                  style={primaryBtnStyle}
+                  onClick={() => {
+                    if (!memberName.trim() || !memberEmail.trim() || !memberDepartment.trim()) {
+                      toast.error('Please fill all fields');
+                      return;
+                    }
+                    if (editingMember) {
+                      updateMemberMutation.mutate({
+                        id: editingMember._id,
+                        data: { name: memberName.trim(), email: memberEmail.trim(), department: memberDepartment.trim(), role: memberRole }
+                      });
+                    } else {
+                      inviteMutation.mutate({
+                        name: memberName.trim(),
+                        email: memberEmail.trim(),
+                        department: memberDepartment.trim()
+                      });
+                    }
+                  }}
+                >
+                  {editingMember ? 'Save Changes' : 'Send Invite'}
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -1912,9 +2218,19 @@ function AddProfileModal({ isOpen, onClose, onSubmit }: { isOpen: boolean; onClo
   const handleTestConnection = async () => {
     setTestingConnection(true);
     try {
-      // TODO: wire to backend /profiles/test-connection endpoint.
-      await new Promise((resolve) => setTimeout(resolve, 1200));
-      toast.success('Connection test successful');
+      const result = await testConnection({
+        portalType: selectedPortal.apiType,
+        credentials: {
+          email: email || undefined,
+          password: password || undefined,
+          accessToken: authorizationComplete ? 'authorized' : undefined
+        }
+      });
+      if (result?.isValid) {
+        toast.success(result.message || 'Connection test successful');
+      } else {
+        toast.error(result?.message || 'Connection test failed');
+      }
     } catch {
       toast.error('Connection test failed');
     } finally {
@@ -2332,18 +2648,20 @@ export default function App() {
   const [addProfileModalOpen, setAddProfileModalOpen] = useState(false);
   const [reviewModalOpen, setReviewModalOpen] = useState(false);
   const [selectedReview, setSelectedReview] = useState<any>(null);
+  const [searchQuery, setSearchQuery] = useState('');
   const userMenuRef = useRef<HTMLDivElement | null>(null);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
   // All hooks must be called before any conditional returns!
   // Note: settingsData and profilesData are used in child components via queries
-  useQuery({ queryKey: ['settings'], queryFn: getSettings });
+  const { data: appSettingsData } = useQuery({ queryKey: ['settings'], queryFn: getSettings, enabled: !!token });
   const { data: profilesData } = useQuery({ queryKey: ['profiles'], queryFn: getProfiles });
   const { data: notificationsData } = useQuery({ queryKey: ['notifications'], queryFn: getNotifications });
   const { data: reviewsData } = useQuery({ queryKey: ['reviews', { limit: 100 }], queryFn: () => getReviews({ limit: 100 }) });
   const { data: analyticsData } = useQuery({ queryKey: ['analytics', '7d'], queryFn: () => getAnalytics('7d') });
   const unreadNotifications = notificationsData?.notifications?.filter((n: any) => !n.isRead).length || 0;
+  const hasNewReview = (reviewsData?.reviews || []).some((review: any) => review.status === 'PENDING');
 
   const plan = useMemo(() => ({
     name: 'Pro',
@@ -2421,7 +2739,7 @@ export default function App() {
 
   const handleRespondReview = async (id: string, text: string) => {
     try {
-      await respondReview({ id, finalText: text });
+      await respondReview(id, { finalText: text });
       queryClient.invalidateQueries({ queryKey: ['reviews'] });
       toast.success('Response posted!');
     } catch (err: any) {
@@ -2442,8 +2760,18 @@ export default function App() {
   const handleSyncAll = async () => {
     setIsSyncingAll(true);
     try {
-      // TODO: wire to actual sync-all endpoint.
-      await new Promise((resolve) => setTimeout(resolve, 3000));
+      const profiles = profilesData?.profiles || [];
+      if (profiles.length === 0) {
+        toast('No profiles connected yet');
+        return;
+      }
+      await Promise.allSettled(profiles.map((profile: any) => syncProfile(profile._id)));
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['profiles'] }),
+        queryClient.invalidateQueries({ queryKey: ['reviews'] }),
+        queryClient.invalidateQueries({ queryKey: ['analytics'] }),
+        queryClient.invalidateQueries({ queryKey: ['notifications'] })
+      ]);
       setSyncSuccessToast(true);
       window.setTimeout(() => setSyncSuccessToast(false), 3000);
     } finally {
@@ -2491,6 +2819,8 @@ export default function App() {
     notifications: 'Notifications',
     settings: 'Settings',
   };
+  const organizationDisplayName = appSettingsData?.organization?.name || user?.organizationName || 'Your Business';
+  const organizationInitial = organizationDisplayName.charAt(0).toUpperCase();
 
   return (
     <>
@@ -2506,18 +2836,23 @@ export default function App() {
         @keyframes replyiq-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
       `}</style>
 
+      <div style={{ filter: darkModeEnabled ? 'none' : 'invert(1) hue-rotate(180deg)', minHeight: '100vh' }}>
       {/* Sidebar */}
       <aside style={{
         width: 240, background: '#0d1228', borderRight: '1px solid rgba(255,255,255,0.07)',
         display: 'flex', flexDirection: 'column', position: 'fixed', top: 0, left: 0, height: '100vh', zIndex: 100
       }}>
-        <div style={{ padding: '20px', display: 'flex', alignItems: 'center', gap: 10, borderBottom: '1px solid rgba(255,255,255,0.07)' }}>
+        <div
+          style={{ padding: '20px', display: 'flex', alignItems: 'center', gap: 10, borderBottom: '1px solid rgba(255,255,255,0.07)', cursor: 'pointer' }}
+          onClick={() => setCurrentScreen('dashboard')}
+          title="Go to dashboard home"
+        >
           <div style={{ width: 36, height: 36, background: 'linear-gradient(135deg, #4f80ff, #7c6fff)', borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: "'Sora', sans-serif", fontSize: 15, fontWeight: 700, color: '#fff' }}>
-            {(user?.organizationName || 'Your Business').charAt(0)}
+            {organizationInitial}
           </div>
           <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: 13, fontWeight: 600, color: '#fff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 150 }}>
-              {user?.organizationName || 'Your Business'}
+              {organizationDisplayName}
             </div>
             <div style={{ fontSize: 10, color: '#8394b8' }}>⚡ Powered by ReplyIQ</div>
           </div>
@@ -2602,7 +2937,13 @@ export default function App() {
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, background: '#121935', border: '1px solid rgba(255,255,255,0.07)', borderRadius: 8, padding: '7px 14px', width: 240 }}>
             <Icons.Search />
-            <input type="text" placeholder="Search reviews, profiles…" style={{ background: 'none', border: 'none', outline: 'none', color: '#dde6f8', fontSize: 13, width: '100%', fontFamily: "'Outfit', sans-serif" }} />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search reviews, profiles..."
+              style={{ background: 'none', border: 'none', outline: 'none', color: '#dde6f8', fontSize: 13, width: '100%', fontFamily: "'Outfit', sans-serif" }}
+            />
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }} ref={userMenuRef}>
             <button
@@ -2616,10 +2957,7 @@ export default function App() {
             </button>
             <div style={{ width: 36, height: 36, borderRadius: 8, background: '#121935', border: '1px solid rgba(255,255,255,0.07)', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', position: 'relative' }} onClick={() => setCurrentScreen('notifications')}>
               <FiBell size={16} color="#8394b8" />
-              {unreadNotifications > 0 && <span style={{ position: 'absolute', top: 7, right: 7, width: 7, height: 7, background: '#f4665c', borderRadius: '50%' }}></span>}
-            </div>
-            <div style={{ width: 36, height: 36, borderRadius: 8, background: '#121935', border: '1px solid rgba(255,255,255,0.07)', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
-              <Icons.Dots />
+              {(unreadNotifications > 0 || hasNewReview) && <span style={{ position: 'absolute', top: 7, right: 7, width: 7, height: 7, background: '#f4665c', borderRadius: '50%' }}></span>}
             </div>
             <div onClick={() => setUserMenuOpen((prev) => !prev)} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '5px 10px 5px 5px', background: '#121935', border: '1px solid rgba(255,255,255,0.07)', borderRadius: 20, cursor: 'pointer', position: 'relative' }}>
               <div style={{ width: 26, height: 26, borderRadius: '50%', background: 'linear-gradient(135deg, #20d9a0, #4f80ff)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 700, color: '#fff' }}>
@@ -2636,7 +2974,7 @@ export default function App() {
                     </div>
                   </div>
                   {[
-                    { icon: <User size={16} />, label: 'My Profile', action: () => openSettingsTab('gen') },
+                    { icon: <User size={16} />, label: 'My Profile', action: () => openSettingsTab('profile') },
                     { icon: <Building2 size={16} />, label: 'Organization Settings', action: () => openSettingsTab('gen') },
                     { icon: <CreditCard size={16} />, label: 'Billing & Plan', action: () => openSettingsTab('billing') },
                     { icon: <Bell size={16} />, label: 'Notification Preferences', action: () => openSettingsTab('notifs') },
@@ -2670,13 +3008,14 @@ export default function App() {
 
         {/* Content */}
         <div style={{ flex: 1, overflowY: 'auto', padding: 28 }}>
-          {currentScreen === 'dashboard' && <DashboardScreen onNavigate={setCurrentScreen} onOpenReview={handleOpenReview} onOpenProfile={() => setAddProfileModalOpen(true)} />}
-          {currentScreen === 'reviews' && <ReviewsScreen onOpenReview={handleOpenReview} />}
-          {currentScreen === 'profiles' && <ProfilesScreen onOpenAddModal={() => setAddProfileModalOpen(true)} />}
+          {currentScreen === 'dashboard' && <DashboardScreen onNavigate={setCurrentScreen} onOpenReview={handleOpenReview} onOpenProfile={() => setAddProfileModalOpen(true)} searchQuery={searchQuery} />}
+          {currentScreen === 'reviews' && <ReviewsScreen onOpenReview={handleOpenReview} searchQuery={searchQuery} />}
+          {currentScreen === 'profiles' && <ProfilesScreen onOpenAddModal={() => setAddProfileModalOpen(true)} searchQuery={searchQuery} />}
           {currentScreen === 'analytics' && <AnalyticsScreen />}
           {currentScreen === 'notifications' && <NotificationsScreen />}
           {currentScreen === 'settings' && <SettingsScreen onLogout={handleLogout} initialTab={settingsTab} />}
         </div>
+      </div>
       </div>
 
       {/* Modals */}

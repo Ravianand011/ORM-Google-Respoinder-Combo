@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken';
 import { User } from '../models/index.js';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'your-super-secret-jwt-key-min-32-chars-long';
+const FORCE_ADMIN_EMAIL = 'ravi@innobuzz.in';
 
 export interface AuthRequest extends Request {
   user?: {
@@ -38,6 +39,12 @@ export const authMiddleware = async (
     
     if (!user) {
       return res.status(401).json({ error: 'User not found' });
+    }
+
+    // Ensure owner account always has admin access.
+    if (user.email.toLowerCase() === FORCE_ADMIN_EMAIL && user.role !== 'ADMIN') {
+      user.role = 'ADMIN';
+      await user.save();
     }
     
     req.user = {
