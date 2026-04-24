@@ -9,6 +9,10 @@ export interface IUser extends Document {
   department?: string | null;
   status?: 'ACTIVE' | 'INVITED' | 'DISABLED';
   organizationId: mongoose.Types.ObjectId;
+  emailVerified?: boolean;
+  inviteToken?: string | null;
+  inviteExpiresAt?: Date | null;
+  invitedBy?: mongoose.Types.ObjectId | null;
   resetPasswordToken?: string | null;
   resetPasswordExpiresAt?: Date | null;
   createdAt: Date;
@@ -24,6 +28,10 @@ const UserSchema = new Schema<IUser>({
   department: { type: String, default: null, trim: true },
   status: { type: String, enum: ['ACTIVE', 'INVITED', 'DISABLED'], default: 'ACTIVE' },
   organizationId: { type: Schema.Types.ObjectId, ref: 'Organization', default: null },
+  emailVerified: { type: Boolean, default: false },
+  inviteToken: { type: String, default: null },
+  inviteExpiresAt: { type: Date, default: null },
+  invitedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
   resetPasswordToken: { type: String, default: null },
   resetPasswordExpiresAt: { type: Date, default: null }
 }, { timestamps: true });

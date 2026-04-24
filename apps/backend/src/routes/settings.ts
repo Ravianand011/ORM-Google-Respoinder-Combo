@@ -56,6 +56,13 @@ const getEmailTransporter = () => {
   });
 };
 
+const createInviteToken = () => {
+  const rawToken = crypto.randomBytes(32).toString('hex');
+  const hashedToken = crypto.createHash('sha256').update(rawToken).digest('hex');
+  const expiresAt = new Date(Date.now() + 1000 * 60 * 60 * 48); // 48 hours
+  return { rawToken, hashedToken, expiresAt };
+};
+
 // Get organization settings
 router.get('/', authMiddleware, async (req: AuthRequest, res: Response) => {
   try {
@@ -181,7 +188,7 @@ router.post('/change-password', authMiddleware, async (req: AuthRequest, res: Re
 router.get('/team-members', authMiddleware, async (req: AuthRequest, res: Response) => {
   try {
     const members = await User.find({ organizationId: req.user!.organizationId })
-      .select('name email role department status createdAt')
+      .select('name email role department status emailVerified inviteExpiresAt createdAt')
       .sort({ createdAt: 1 });
     res.json({ members });
   } catch (error) {
@@ -200,8 +207,8 @@ router.post('/team-members', authMiddleware, async (req: AuthRequest, res: Respo
       return res.status(400).json({ error: 'A user with this email already exists' });
     }
 
-    const tempPassword = crypto.randomBytes(8).toString('hex');
-    const passwordHash = await bcrypt.hash(tempPassword, 10);
+    const { rawToken, hashedToken, expiresAt } = createInviteToken();
+    const passwordHash = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 10);
     const member = new User({
       name: data.name,
       email,
@@ -209,7 +216,11 @@ router.post('/team-members', authMiddleware, async (req: AuthRequest, res: Respo
       role: 'MEMBER',
       department: data.department,
       status: 'INVITED',
-      organizationId: req.user!.organizationId
+      organizationId: req.user!.organizationId,
+      emailVerified: false,
+      inviteToken: hashedToken,
+      inviteExpiresAt: expiresAt,
+      invitedBy: req.user!.id
     });
     await member.save();
 
@@ -218,17 +229,19 @@ router.post('/team-members', authMiddleware, async (req: AuthRequest, res: Respo
     if (transporter) {
       const fromAddress = process.env.SMTP_FROM || process.env.SMTP_USER || 'no-reply@replyiq.click';
       const frontendUrl = process.env.FRONTEND_BASE_URL || 'http://localhost:5173';
+      const verifyLink = `${frontendUrl}/accept-invite?token=${encodeURIComponent(rawToken)}`;
       try {
         await transporter.sendMail({
           from: fromAddress,
           to: member.email,
-          subject: 'You have been invited to ReplyIQ',
+          subject: 'Verify and Join ReplyIQ',
           html: `
             <p>Hello ${member.name},</p>
             <p>You have been invited to join ReplyIQ as <strong>MEMBER</strong> in <strong>${data.department}</strong>.</p>
-            <p>Login URL: <a href="${frontendUrl}/login">${frontendUrl}/login</a></p>
-            <p>Temporary password: <strong>${tempPassword}</strong></p>
-            <p>Please sign in and change your password.</p>
+            <p>Please verify your invitation and set your password to activate your account.</p>
+            <p><a href="${verifyLink}" style="display:inline-block;background:#4f80ff;color:#ffffff;text-decoration:none;padding:10px 16px;border-radius:6px;font-weight:600;">Verify & Join</a></p>
+            <p>If the button does not work, use this link: <a href="${verifyLink}">${verifyLink}</a></p>
+            <p>This invite expires in 48 hours.</p>
           `
         });
         invitationEmailSent = true;
@@ -246,6 +259,8 @@ router.post('/team-members', authMiddleware, async (req: AuthRequest, res: Respo
         role: member.role,
         department: member.department,
         status: member.status,
+        emailVerified: (member as any).emailVerified,
+        inviteExpiresAt: (member as any).inviteExpiresAt,
         createdAt: member.createdAt
       }
     });
@@ -254,6 +269,59 @@ router.post('/team-members', authMiddleware, async (req: AuthRequest, res: Respo
       return res.status(400).json({ error: error.errors });
     }
     console.error('Invite team member error:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// Resend invite email (rotates token and expiry)
+router.post('/team-members/:id/resend-invite', authMiddleware, async (req: AuthRequest, res: Response) => {
+  try {
+    const requester = await User.findById(req.user!.id);
+    if (!requester) {
+      return res.status(403).json({ error: 'Access denied' });
+    }
+
+    const member = await User.findOne({ _id: req.params.id, organizationId: req.user!.organizationId });
+    if (!member) {
+      return res.status(404).json({ error: 'Member not found' });
+    }
+    if (member.status !== 'INVITED') {
+      return res.status(400).json({ error: 'Only invited members can be re-invited' });
+    }
+
+    const { rawToken, hashedToken, expiresAt } = createInviteToken();
+    (member as any).inviteToken = hashedToken;
+    (member as any).inviteExpiresAt = expiresAt;
+    await member.save();
+
+    let invitationEmailSent = false;
+    const transporter = getEmailTransporter();
+    if (transporter) {
+      const fromAddress = process.env.SMTP_FROM || process.env.SMTP_USER || 'no-reply@replyiq.click';
+      const frontendUrl = process.env.FRONTEND_BASE_URL || 'http://localhost:5173';
+      const verifyLink = `${frontendUrl}/accept-invite?token=${encodeURIComponent(rawToken)}`;
+      try {
+        await transporter.sendMail({
+          from: fromAddress,
+          to: member.email,
+          subject: 'Verify and Join ReplyIQ',
+          html: `
+            <p>Hello ${member.name},</p>
+            <p>Your invitation has been re-sent. Please verify your invitation to activate your account.</p>
+            <p><a href="${verifyLink}" style="display:inline-block;background:#4f80ff;color:#ffffff;text-decoration:none;padding:10px 16px;border-radius:6px;font-weight:600;">Verify & Join</a></p>
+            <p>If the button does not work, use this link: <a href="${verifyLink}">${verifyLink}</a></p>
+            <p>This invite expires in 48 hours.</p>
+          `
+        });
+        invitationEmailSent = true;
+      } catch (mailError) {
+        console.warn('Invite resend email failed:', mailError);
+      }
+    }
+
+    res.json({ success: true, invitationEmailSent });
+  } catch (error) {
+    console.error('Resend invite error:', error);
     res.status(500).json({ error: 'Internal server error' });
   }
 });

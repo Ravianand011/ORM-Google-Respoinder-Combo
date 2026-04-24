@@ -34,6 +34,12 @@ const resetPasswordSchema = z.object({
   password: z.string().min(6)
 });
 
+const inviteVerifySchema = z.object({
+  token: z.string().min(1),
+  password: z.string().min(6),
+  name: z.string().min(1).optional()
+});
+
 const mobileOtpStartSchema = z.object({
   phone: z.string().min(8).max(20),
   mode: z.enum(['login', 'register']).default('login'),
@@ -169,7 +175,8 @@ router.post('/register', async (req: Request, res: Response) => {
       passwordHash,
       name: data.name,
       role: 'ADMIN',
-      organizationId: organization._id
+      organizationId: organization._id,
+      emailVerified: true
     });
     await user.save();
     
@@ -309,7 +316,8 @@ router.post('/mobile-otp/verify', async (req: Request, res: Response) => {
         passwordHash,
         name,
         role: 'ADMIN',
-        organizationId: organization._id
+        organizationId: organization._id,
+        emailVerified: true
       });
       await user.save();
       organization.ownerId = user._id;
@@ -429,7 +437,8 @@ router.get('/google/callback', async (req: Request, res: Response) => {
         passwordHash,
         name: googleName,
         role: 'ADMIN',
-        organizationId: organization._id
+        organizationId: organization._id,
+        emailVerified: true
       });
       await user.save();
 
@@ -476,12 +485,16 @@ router.post('/forgot-password', async (req: Request, res: Response) => {
 
     if (transporter) {
       const fromAddress = process.env.SMTP_FROM || process.env.SMTP_USER || 'no-reply@replyiq.click';
-      await transporter.sendMail({
-        from: fromAddress,
-        to: user.email,
-        subject: 'ReplyIQ Password Reset',
-        html: `<p>Hello ${user.name},</p><p>Click the link below to reset your password:</p><p><a href="${resetLink}">${resetLink}</a></p><p>This link expires in 30 minutes.</p>`
-      });
+      try {
+        await transporter.sendMail({
+          from: fromAddress,
+          to: user.email,
+          subject: 'ReplyIQ Password Reset',
+          html: `<p>Hello ${user.name},</p><p>Click the link below to reset your password:</p><p><a href="${resetLink}">${resetLink}</a></p><p>This link expires in 30 minutes.</p>`
+        });
+      } catch (mailError) {
+        console.warn('Password reset email send failed:', mailError);
+      }
     } else {
       console.warn(`⚠️ SMTP not configured. Reset link for ${user.email}: ${resetLink}`);
     }
@@ -515,6 +528,26 @@ router.post('/reset-password', async (req: Request, res: Response) => {
     user.resetPasswordExpiresAt = null;
     await user.save();
 
+    // Send best-effort confirmation email after successful password reset.
+    const transporter = getEmailTransporter();
+    if (transporter) {
+      const fromAddress = process.env.SMTP_FROM || process.env.SMTP_USER || 'no-reply@replyiq.click';
+      try {
+        await transporter.sendMail({
+          from: fromAddress,
+          to: user.email,
+          subject: 'ReplyIQ Password Reset Successful',
+          html: `
+            <p>Hello ${user.name},</p>
+            <p>Your ReplyIQ account password has been reset successfully.</p>
+            <p>If you did not perform this action, please contact support immediately.</p>
+          `
+        });
+      } catch (mailError) {
+        console.warn('Password reset confirmation email send failed:', mailError);
+      }
+    }
+
     res.json({ message: 'Password reset successful' });
   } catch (error) {
     if (error instanceof z.ZodError) {
@@ -522,6 +555,85 @@ router.post('/reset-password', async (req: Request, res: Response) => {
     }
     console.error('Reset password error:', error);
     res.status(500).json({ error: 'Unable to reset password' });
+  }
+});
+
+// Validate invite token before showing accept-invite form
+router.get('/invite/validate', async (req: Request, res: Response) => {
+  try {
+    const token = typeof req.query.token === 'string' ? req.query.token : '';
+    if (!token) {
+      return res.status(400).json({ valid: false, error: 'Invite token is required' });
+    }
+
+    const hashedToken = crypto.createHash('sha256').update(token).digest('hex');
+    const user = await User.findOne({
+      inviteToken: hashedToken,
+      inviteExpiresAt: { $gt: new Date() },
+      status: 'INVITED'
+    }).select('email name role inviteExpiresAt organizationId');
+
+    if (!user) {
+      return res.status(400).json({ valid: false, error: 'Invalid or expired invite token' });
+    }
+
+    const organization = await Organization.findById((user as any).organizationId).select('name');
+    res.json({
+      valid: true,
+      invite: {
+        email: user.email,
+        name: user.name,
+        role: user.role,
+        organizationName: organization?.name || 'ReplyIQ',
+        expiresAt: (user as any).inviteExpiresAt
+      }
+    });
+  } catch (error) {
+    console.error('Invite validate error:', error);
+    res.status(500).json({ valid: false, error: 'Unable to validate invite token' });
+  }
+});
+
+// Verify invite and activate invited team member account
+router.post('/invite/verify', async (req: Request, res: Response) => {
+  try {
+    const data = inviteVerifySchema.parse(req.body);
+    const hashedToken = crypto.createHash('sha256').update(data.token).digest('hex');
+    const user = await User.findOne({
+      inviteToken: hashedToken,
+      inviteExpiresAt: { $gt: new Date() },
+      status: 'INVITED'
+    });
+
+    if (!user) {
+      return res.status(400).json({ error: 'Invalid or expired invite token' });
+    }
+
+    user.passwordHash = await bcrypt.hash(data.password, 10);
+    if (data.name) user.name = data.name.trim();
+    user.status = 'ACTIVE';
+    (user as any).emailVerified = true;
+    (user as any).inviteToken = null;
+    (user as any).inviteExpiresAt = null;
+    await user.save();
+
+    const token = createTokenForUser(user);
+    res.json({
+      token,
+      user: {
+        id: user._id,
+        email: user.email,
+        name: user.name,
+        role: user.role,
+        organizationId: user.organizationId
+      }
+    });
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      return res.status(400).json({ error: error.errors });
+    }
+    console.error('Invite verify error:', error);
+    res.status(500).json({ error: 'Unable to verify invite' });
   }
 });
 

@@ -8,6 +8,11 @@ const nextConfig: NextConfig = {
         destination: "https://app.replyiq.click/login",
         permanent: true,
       },
+      {
+        source: "/reset-password",
+        destination: "https://app.replyiq.click/reset-password",
+        permanent: true,
+      },
     ];
   },
 };

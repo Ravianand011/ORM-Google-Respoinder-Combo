@@ -170,6 +170,16 @@ export const changeMyPassword = async (data: { currentPassword: string; newPassw
   return res.data;
 };
 
+export const validateInviteToken = async (token: string) => {
+  const res = await api.get('/auth/invite/validate', { params: { token } });
+  return res.data;
+};
+
+export const verifyInvite = async (data: { token: string; password: string; name?: string }) => {
+  const res = await api.post('/auth/invite/verify', data);
+  return res.data;
+};
+
 export const inviteTeamMember = async (data: { name: string; email: string; department: string }) => {
   const res = await api.post('/settings/team-members', data);
   return res.data;
@@ -182,5 +192,10 @@ export const updateTeamMember = async (id: string, data: any) => {
 
 export const deleteTeamMember = async (id: string) => {
   const res = await api.delete(`/settings/team-members/${id}`);
+  return res.data;
+};
+
+export const resendTeamInvite = async (id: string) => {
+  const res = await api.post(`/settings/team-members/${id}/resend-invite`);
   return res.data;
 };

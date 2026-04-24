@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Toaster } from 'react-hot-toast';
 import { formatDistanceToNow } from 'date-fns';
@@ -38,6 +38,8 @@ import {
   startMobileOtp,
   syncProfile,
   testConnection,
+  validateInviteToken,
+  verifyInvite,
   inviteTeamMember,
   updateTeamMember,
   deleteTeamMember,
@@ -827,6 +829,106 @@ function ResetPasswordScreen() {
               {loading ? 'Updating...' : 'Reset Password'}
             </button>
           </form>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function AcceptInviteScreen({ onLogin }: { onLogin: (token: string, user: any) => void }) {
+  const navigate = useNavigate();
+  const [name, setName] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [inviteInfo, setInviteInfo] = useState<any>(null);
+  const [tokenError, setTokenError] = useState('');
+
+  const params = new URLSearchParams(window.location.search);
+  const token = params.get('token') || '';
+
+  useEffect(() => {
+    const run = async () => {
+      if (!token) {
+        setTokenError('Invite token is missing.');
+        return;
+      }
+      try {
+        const data = await validateInviteToken(token);
+        setInviteInfo(data?.invite || null);
+        if (data?.invite?.name) setName(data.invite.name);
+      } catch (err: any) {
+        setTokenError(err?.response?.data?.error || 'Invalid or expired invite token');
+      }
+    };
+    run();
+  }, [token]);
+
+  const onSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    if (!token) {
+      setError('Invite token is missing.');
+      return;
+    }
+    if (password.length < 6) {
+      setError('Password must be at least 6 characters.');
+      return;
+    }
+    if (password !== confirmPassword) {
+      setError('Passwords do not match.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const result = await verifyInvite({ token, password, name: name.trim() || undefined });
+      onLogin(result.token, result.user);
+      toast.success('Account verified successfully');
+      navigate('/Dashboard', { replace: true });
+    } catch (err: any) {
+      setError(err?.response?.data?.error || 'Could not verify invite.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#07091a', padding: 20 }}>
+      <div style={{ width: '100%', maxWidth: 460, background: '#0d1228', borderRadius: 16, padding: 32, border: '1px solid rgba(255,255,255,0.07)' }}>
+        <button type="button" onClick={() => navigate('/login')} style={{ background: 'none', border: 'none', color: '#8394b8', cursor: 'pointer', marginBottom: 16 }}>
+          ← Back to Login
+        </button>
+        <h1 style={{ fontFamily: "'Sora', sans-serif", fontSize: 24, fontWeight: 700, color: '#dde6f8', marginBottom: 8 }}>Verify & Join ReplyIQ</h1>
+        {tokenError ? (
+          <div style={{ color: '#f4665c', fontSize: 13 }}>{tokenError}</div>
+        ) : (
+          <>
+            {inviteInfo && (
+              <div style={{ marginBottom: 16, fontSize: 13, color: '#8394b8', lineHeight: 1.5 }}>
+                Invited as <strong style={{ color: '#dde6f8' }}>{inviteInfo.role}</strong> for{' '}
+                <strong style={{ color: '#dde6f8' }}>{inviteInfo.organizationName}</strong> ({inviteInfo.email})
+              </div>
+            )}
+            <form onSubmit={onSubmit}>
+              <div style={{ marginBottom: 16 }}>
+                <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#8394b8', marginBottom: 6 }}>Name</label>
+                <input
+                  type="text"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Enter your name"
+                  style={{ width: '100%', padding: '12px 16px', borderRadius: 8, background: '#121935', border: '1px solid rgba(255,255,255,0.07)', color: '#dde6f8', fontSize: 14, outline: 'none' }}
+                />
+              </div>
+              <PasswordField label="Set Password" value={password} onChange={setPassword} placeholder="Set your password" minLength={6} />
+              <PasswordField label="Confirm Password" value={confirmPassword} onChange={setConfirmPassword} placeholder="Confirm password" minLength={6} />
+              {error && <div style={{ color: '#f4665c', fontSize: 12, marginBottom: 12 }}>{error}</div>}
+              <button type="submit" disabled={loading} style={{ ...primaryBtnStyle, width: '100%' }}>
+                {loading ? 'Verifying...' : 'Verify & Join'}
+              </button>
+            </form>
+          </>
         )}
       </div>
     </div>
@@ -2651,7 +2753,26 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const userMenuRef = useRef<HTMLDivElement | null>(null);
   const navigate = useNavigate();
+  const location = useLocation();
   const queryClient = useQueryClient();
+  const screenToPath: Record<string, string> = {
+    dashboard: '/Dashboard',
+    reviews: '/reviews',
+    profiles: '/profiles',
+    analytics: '/analytics',
+    notifications: '/notifications',
+    settings: '/settings'
+  };
+  const pathToScreen = (path: string) => {
+    const normalized = path.toLowerCase();
+    if (normalized === '/dashboard' || normalized === '/') return 'dashboard';
+    if (normalized === '/reviews') return 'reviews';
+    if (normalized === '/profiles') return 'profiles';
+    if (normalized === '/analytics') return 'analytics';
+    if (normalized === '/notifications') return 'notifications';
+    if (normalized === '/settings') return 'settings';
+    return null;
+  };
 
   // All hooks must be called before any conditional returns!
   // Note: settingsData and profilesData are used in child components via queries
@@ -2712,7 +2833,9 @@ export default function App() {
   const handleLogin = (newToken: string, newUser: any) => {
     setToken(newToken);
     setUser(newUser);
+    setCurrentScreen('dashboard');
     localStorage.setItem('replyiq-auth', JSON.stringify({ state: { token: newToken, user: newUser } }));
+    navigate('/Dashboard', { replace: true });
   };
 
   const handleLogout = () => {
@@ -2785,6 +2908,27 @@ export default function App() {
     setUserMenuOpen(false);
   };
 
+  useEffect(() => {
+    if (!token) return;
+    const authPaths = ['/login', '/register', '/forgot-password', '/reset-password', '/accept-invite'];
+    if (authPaths.includes(location.pathname.toLowerCase())) {
+      navigate('/Dashboard', { replace: true });
+      return;
+    }
+    const routeScreen = pathToScreen(location.pathname);
+    if (routeScreen && routeScreen !== currentScreen) {
+      setCurrentScreen(routeScreen);
+    }
+  }, [token, location.pathname]);
+
+  useEffect(() => {
+    if (!token) return;
+    const expectedPath = screenToPath[currentScreen] || '/Dashboard';
+    if (location.pathname !== expectedPath) {
+      navigate(expectedPath, { replace: true });
+    }
+  }, [token, currentScreen]);
+
   // Auth screens
   if (!token) {
     return (
@@ -2795,6 +2939,7 @@ export default function App() {
           <Route path="/register" element={<RegisterScreen onLogin={handleLogin} />} />
           <Route path="/forgot-password" element={<ForgotPasswordScreen />} />
           <Route path="/reset-password" element={<ResetPasswordScreen />} />
+          <Route path="/accept-invite" element={<AcceptInviteScreen onLogin={handleLogin} />} />
           <Route path="*" element={<Navigate to="/login" />} />
         </Routes>
       </>
