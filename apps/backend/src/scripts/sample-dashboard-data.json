@@ -1,0 +1,127 @@
+{
+  "organization": {
+    "nameSuffix": "Sample Data",
+    "autoPost": true,
+    "responseLanguage": "en",
+    "aiModel": "Gemma 2 9B (Free)",
+    "customMessage": "Reply in a warm, professional tone and thank the customer first."
+  },
+  "profiles": [
+    {
+      "key": "google-hq",
+      "portalType": "GOOGLE_MY_BUSINESS",
+      "profileName": "[Sample] ReplyIQ HQ",
+      "profileUrl": "https://maps.google.com/?cid=sample-replyiq-hq",
+      "isActive": true
+    },
+    {
+      "key": "google-downtown",
+      "portalType": "GOOGLE_MAPS",
+      "profileName": "[Sample] ReplyIQ Downtown",
+      "profileUrl": "https://maps.google.com/?cid=sample-replyiq-downtown",
+      "isActive": true
+    },
+    {
+      "key": "yelp-main",
+      "portalType": "YELP",
+      "profileName": "[Sample] ReplyIQ on Yelp",
+      "profileUrl": "https://www.yelp.com/biz/replyiq-sample",
+      "isActive": true
+    }
+  ],
+  "reviews": [
+    {
+      "profileKey": "google-hq",
+      "reviewerName": "Aman Verma",
+      "reviewText": "Amazing service. Team was quick and very polite.",
+      "rating": 5,
+      "sentiment": "POSITIVE",
+      "sentimentScore": 0.96,
+      "status": "RESPONDED",
+      "daysAgo": 1,
+      "response": {
+        "generatedText": "Thank you Aman! We're glad you had a great experience.",
+        "finalText": "Thank you Aman! We appreciate your kind words and look forward to serving you again.",
+        "isAutoPosted": true,
+        "postedAfterMinutes": 30
+      }
+    },
+    {
+      "profileKey": "google-hq",
+      "reviewerName": "Priya Nair",
+      "reviewText": "Good overall, but waiting time was longer than expected.",
+      "rating": 3,
+      "sentiment": "NEUTRAL",
+      "sentimentScore": 0.52,
+      "status": "PENDING",
+      "daysAgo": 2
+    },
+    {
+      "profileKey": "google-downtown",
+      "reviewerName": "Rohit Sharma",
+      "reviewText": "Not satisfied with support. Need faster resolution.",
+      "rating": 2,
+      "sentiment": "NEGATIVE",
+      "sentimentScore": 0.19,
+      "status": "PENDING",
+      "daysAgo": 0
+    },
+    {
+      "profileKey": "google-downtown",
+      "reviewerName": "Sneha Kapoor",
+      "reviewText": "Very clean place and helpful staff.",
+      "rating": 4,
+      "sentiment": "POSITIVE",
+      "sentimentScore": 0.88,
+      "status": "RESPONDED",
+      "daysAgo": 4,
+      "response": {
+        "generatedText": "Thanks Sneha! We are happy you liked the experience.",
+        "finalText": "Thanks Sneha! We are happy you liked the experience and hope to see you again soon.",
+        "isAutoPosted": false,
+        "postedAfterMinutes": 90
+      }
+    },
+    {
+      "profileKey": "yelp-main",
+      "reviewerName": "Kunal Mehta",
+      "reviewText": "Average experience. Could improve communication.",
+      "rating": 3,
+      "sentiment": "NEUTRAL",
+      "sentimentScore": 0.5,
+      "status": "IGNORED",
+      "daysAgo": 6
+    },
+    {
+      "profileKey": "yelp-main",
+      "reviewerName": "Neha Singh",
+      "reviewText": "Excellent quality and quick turnaround.",
+      "rating": 5,
+      "sentiment": "POSITIVE",
+      "sentimentScore": 0.94,
+      "status": "RESPONDED",
+      "daysAgo": 8,
+      "response": {
+        "generatedText": "Thank you Neha for your feedback!",
+        "finalText": "Thank you Neha for your feedback! We are delighted to hear this.",
+        "isAutoPosted": true,
+        "postedAfterMinutes": 20
+      }
+    }
+  ],
+  "notifications": [
+    {
+      "message": "[Sample] New 2-star review requires urgent attention.",
+      "isRead": false,
+      "reviewIndex": 2
+    },
+    {
+      "message": "[Sample] Weekly performance summary is ready.",
+      "isRead": false
+    },
+    {
+      "message": "[Sample] 3 reviews were auto-responded successfully.",
+      "isRead": true
+    }
+  ]
+}

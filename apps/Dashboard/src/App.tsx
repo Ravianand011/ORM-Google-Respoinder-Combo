@@ -1671,6 +1671,9 @@ function SettingsScreen({ onLogout: _onLogout, initialTab = 'gen' }: { onLogout:
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmNewPassword, setShowConfirmNewPassword] = useState(false);
 
   const { data: settingsData } = useQuery({ queryKey: ['settings'], queryFn: getSettings });
   const { data: teamData } = useQuery({ queryKey: ['team-members'], queryFn: getTeamMembers });
@@ -1841,15 +1844,30 @@ function SettingsScreen({ onLogout: _onLogout, initialTab = 'gen' }: { onLogout:
               <div style={sectionDescStyle}>Change your password securely.</div>
               <div style={{ marginBottom: 12 }}>
                 <label style={labelStyle2}>Current Password</label>
-                <input type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} style={inputStyle} />
+                <div style={passwordFieldWrapperStyle}>
+                  <input type={showCurrentPassword ? 'text' : 'password'} value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} style={{ ...inputStyle, marginBottom: 0, paddingRight: 42 }} />
+                  <button type="button" onClick={() => setShowCurrentPassword((prev) => !prev)} style={passwordToggleStyle} aria-label="Toggle current password visibility">
+                    {showCurrentPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
               </div>
               <div style={{ marginBottom: 12 }}>
                 <label style={labelStyle2}>New Password</label>
-                <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} style={inputStyle} />
+                <div style={passwordFieldWrapperStyle}>
+                  <input type={showNewPassword ? 'text' : 'password'} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} style={{ ...inputStyle, marginBottom: 0, paddingRight: 42 }} />
+                  <button type="button" onClick={() => setShowNewPassword((prev) => !prev)} style={passwordToggleStyle} aria-label="Toggle new password visibility">
+                    {showNewPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
               </div>
               <div style={{ marginBottom: 16 }}>
                 <label style={labelStyle2}>Confirm New Password</label>
-                <input type="password" value={confirmNewPassword} onChange={(e) => setConfirmNewPassword(e.target.value)} style={inputStyle} />
+                <div style={passwordFieldWrapperStyle}>
+                  <input type={showConfirmNewPassword ? 'text' : 'password'} value={confirmNewPassword} onChange={(e) => setConfirmNewPassword(e.target.value)} style={{ ...inputStyle, marginBottom: 0, paddingRight: 42 }} />
+                  <button type="button" onClick={() => setShowConfirmNewPassword((prev) => !prev)} style={passwordToggleStyle} aria-label="Toggle confirm password visibility">
+                    {showConfirmNewPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
               </div>
               <button
                 style={primaryBtnStyle}
@@ -2111,16 +2129,31 @@ function SettingsScreen({ onLogout: _onLogout, initialTab = 'gen' }: { onLogout:
               <div style={sectionDescStyle}>Update your account password. You'll be logged out of other sessions.</div>
               <div style={{ marginBottom: 16 }}>
                 <label style={labelStyle2}>Current Password</label>
-                <input type="password" style={inputStyle} placeholder="Enter current password" />
+                <div style={passwordFieldWrapperStyle}>
+                  <input type={showCurrentPassword ? 'text' : 'password'} style={{ ...inputStyle, marginBottom: 0, paddingRight: 42 }} placeholder="Enter current password" />
+                  <button type="button" onClick={() => setShowCurrentPassword((prev) => !prev)} style={passwordToggleStyle} aria-label="Toggle current password visibility">
+                    {showCurrentPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, marginBottom: 16 }}>
                 <div>
                   <label style={labelStyle2}>New Password</label>
-                  <input type="password" style={inputStyle} placeholder="Min 8 characters" />
+                  <div style={passwordFieldWrapperStyle}>
+                    <input type={showNewPassword ? 'text' : 'password'} style={{ ...inputStyle, marginBottom: 0, paddingRight: 42 }} placeholder="Min 8 characters" />
+                    <button type="button" onClick={() => setShowNewPassword((prev) => !prev)} style={passwordToggleStyle} aria-label="Toggle new password visibility">
+                      {showNewPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                    </button>
+                  </div>
                 </div>
                 <div>
                   <label style={labelStyle2}>Confirm Password</label>
-                  <input type="password" style={inputStyle} placeholder="Repeat new password" />
+                  <div style={passwordFieldWrapperStyle}>
+                    <input type={showConfirmNewPassword ? 'text' : 'password'} style={{ ...inputStyle, marginBottom: 0, paddingRight: 42 }} placeholder="Repeat new password" />
+                    <button type="button" onClick={() => setShowConfirmNewPassword((prev) => !prev)} style={passwordToggleStyle} aria-label="Toggle confirm password visibility">
+                      {showConfirmNewPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                    </button>
+                  </div>
                 </div>
               </div>
               <button style={primaryBtnStyle}>Update Password</button>
@@ -2683,6 +2716,25 @@ const inputStyle: React.CSSProperties = {
   marginBottom: 16,
 };
 
+const passwordFieldWrapperStyle: React.CSSProperties = {
+  position: 'relative',
+  width: '100%'
+};
+
+const passwordToggleStyle: React.CSSProperties = {
+  position: 'absolute',
+  right: 10,
+  top: '50%',
+  transform: 'translateY(-50%)',
+  background: 'transparent',
+  border: 'none',
+  color: '#8394b8',
+  cursor: 'pointer',
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center'
+};
+
 const modalOverlayStyle: React.CSSProperties = {
   position: 'fixed',
   inset: 0,
@@ -2737,9 +2789,32 @@ const Sparkline = ({ color = '#4f80ff' }: { color?: string }) => (
   </div>
 );
 
+const screenToPath: Record<string, string> = {
+  dashboard: '/Dashboard',
+  reviews: '/reviews',
+  profiles: '/profiles',
+  analytics: '/analytics',
+  notifications: '/notifications',
+  settings: '/settings'
+};
+
+const pathToScreen = (path: string) => {
+  const normalized = path.toLowerCase();
+  if (normalized === '/dashboard' || normalized === '/') return 'dashboard';
+  if (normalized === '/reviews') return 'reviews';
+  if (normalized === '/profiles') return 'profiles';
+  if (normalized === '/analytics') return 'analytics';
+  if (normalized === '/notifications') return 'notifications';
+  if (normalized === '/settings') return 'settings';
+  return null;
+};
+
 // ==================== MAIN APP ====================
 export default function App() {
-  const [currentScreen, setCurrentScreen] = useState('dashboard');
+  const [currentScreen, setCurrentScreen] = useState(() => {
+    if (typeof window === 'undefined') return 'dashboard';
+    return pathToScreen(window.location.pathname) || 'dashboard';
+  });
   const [settingsTab, setSettingsTab] = useState('gen');
   const [token, setToken] = useState<string | null>(null);
   const [user, setUser] = useState<any>(null);
@@ -2755,24 +2830,6 @@ export default function App() {
   const navigate = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();
-  const screenToPath: Record<string, string> = {
-    dashboard: '/Dashboard',
-    reviews: '/reviews',
-    profiles: '/profiles',
-    analytics: '/analytics',
-    notifications: '/notifications',
-    settings: '/settings'
-  };
-  const pathToScreen = (path: string) => {
-    const normalized = path.toLowerCase();
-    if (normalized === '/dashboard' || normalized === '/') return 'dashboard';
-    if (normalized === '/reviews') return 'reviews';
-    if (normalized === '/profiles') return 'profiles';
-    if (normalized === '/analytics') return 'analytics';
-    if (normalized === '/notifications') return 'notifications';
-    if (normalized === '/settings') return 'settings';
-    return null;
-  };
 
   // All hooks must be called before any conditional returns!
   // Note: settingsData and profilesData are used in child components via queries
