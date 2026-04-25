@@ -70,6 +70,7 @@ const mobileOtpStore = new Map<string, OtpEntry>();
 
 const getPublicBaseUrl = () => process.env.PUBLIC_BASE_URL || `http://localhost:${process.env.PORT || 3000}`;
 const getFrontendBaseUrl = () => process.env.FRONTEND_BASE_URL || 'http://localhost:5173';
+const getSuperAdminNotificationEmail = () => process.env.SUPER_ADMIN_NOTIFICATION_EMAIL || 'ravi.anand1090@gmail.com';
 
 const createTokenForUser = (user: any) => {
   return jwt.sign(
@@ -186,6 +187,29 @@ router.post('/register', async (req: Request, res: Response) => {
     
     // Generate token
     const token = createTokenForUser(user);
+
+    // Best-effort signup notifications: to new admin and super admin.
+    const transporter = getEmailTransporter();
+    if (transporter) {
+      const fromAddress = process.env.SMTP_FROM || process.env.SMTP_USER || 'no-reply@replyiq.click';
+      const superAdminEmail = getSuperAdminNotificationEmail();
+      try {
+        await transporter.sendMail({
+          from: fromAddress,
+          to: user.email,
+          bcc: superAdminEmail,
+          subject: 'ReplyIQ account created successfully',
+          html: `
+            <p>Hello ${user.name},</p>
+            <p>Your ReplyIQ account has been created successfully.</p>
+            <p>Organization: <strong>${organization.name}</strong></p>
+            <p>Role assigned: <strong>${user.role}</strong></p>
+          `
+        });
+      } catch (mailError) {
+        console.warn('Signup confirmation email send failed:', mailError);
+      }
+    }
     
     res.status(201).json({
       token,

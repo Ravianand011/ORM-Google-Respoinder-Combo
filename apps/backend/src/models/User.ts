@@ -5,9 +5,9 @@ export interface IUser extends Document {
   phone?: string | null;
   passwordHash: string;
   name: string;
-  role: 'ADMIN' | 'MANAGER' | 'MEMBER';
+  role: 'SUPER_ADMIN' | 'ADMIN' | 'MANAGER' | 'MEMBER';
   department?: string | null;
-  status?: 'ACTIVE' | 'INVITED' | 'DISABLED';
+  status?: 'ACTIVE' | 'PENDING_APPROVAL' | 'INVITED' | 'DISABLED';
   organizationId: mongoose.Types.ObjectId;
   emailVerified?: boolean;
   inviteToken?: string | null;
@@ -24,9 +24,9 @@ const UserSchema = new Schema<IUser>({
   phone: { type: String, default: null, trim: true },
   passwordHash: { type: String, required: true },
   name: { type: String, required: true, trim: true },
-  role: { type: String, enum: ['ADMIN', 'MANAGER', 'MEMBER'], default: 'MEMBER' },
+  role: { type: String, enum: ['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'MEMBER'], default: 'MEMBER' },
   department: { type: String, default: null, trim: true },
-  status: { type: String, enum: ['ACTIVE', 'INVITED', 'DISABLED'], default: 'ACTIVE' },
+  status: { type: String, enum: ['ACTIVE', 'PENDING_APPROVAL', 'INVITED', 'DISABLED'], default: 'ACTIVE' },
   organizationId: { type: Schema.Types.ObjectId, ref: 'Organization', default: null },
   emailVerified: { type: Boolean, default: false },
   inviteToken: { type: String, default: null },

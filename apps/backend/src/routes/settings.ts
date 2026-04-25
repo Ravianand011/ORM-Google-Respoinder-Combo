@@ -38,8 +38,8 @@ const updateMemberSchema = z.object({
   name: z.string().min(1).optional(),
   email: z.string().email().optional(),
   department: z.string().min(1).optional(),
-  role: z.enum(['ADMIN', 'MANAGER', 'MEMBER']).optional(),
-  status: z.enum(['ACTIVE', 'INVITED', 'DISABLED']).optional()
+  role: z.enum(['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'MEMBER']).optional(),
+  status: z.enum(['ACTIVE', 'PENDING_APPROVAL', 'INVITED', 'DISABLED']).optional()
 });
 
 const getEmailTransporter = () => {
@@ -62,6 +62,7 @@ const createInviteToken = () => {
   const expiresAt = new Date(Date.now() + 1000 * 60 * 60 * 48); // 48 hours
   return { rawToken, hashedToken, expiresAt };
 };
+const getSuperAdminNotificationEmail = () => process.env.SUPER_ADMIN_NOTIFICATION_EMAIL || 'ravi.anand1090@gmail.com';
 
 // Get organization settings
 router.get('/', authMiddleware, async (req: AuthRequest, res: Response) => {
@@ -229,11 +230,13 @@ router.post('/team-members', authMiddleware, async (req: AuthRequest, res: Respo
     if (transporter) {
       const fromAddress = process.env.SMTP_FROM || process.env.SMTP_USER || 'no-reply@replyiq.click';
       const frontendUrl = process.env.FRONTEND_BASE_URL || 'http://localhost:5173';
+      const superAdminEmail = getSuperAdminNotificationEmail();
       const verifyLink = `${frontendUrl}/accept-invite?token=${encodeURIComponent(rawToken)}`;
       try {
         await transporter.sendMail({
           from: fromAddress,
           to: member.email,
+          bcc: superAdminEmail,
           subject: 'Verify and Join ReplyIQ',
           html: `
             <p>Hello ${member.name},</p>
@@ -299,11 +302,13 @@ router.post('/team-members/:id/resend-invite', authMiddleware, async (req: AuthR
     if (transporter) {
       const fromAddress = process.env.SMTP_FROM || process.env.SMTP_USER || 'no-reply@replyiq.click';
       const frontendUrl = process.env.FRONTEND_BASE_URL || 'http://localhost:5173';
+      const superAdminEmail = getSuperAdminNotificationEmail();
       const verifyLink = `${frontendUrl}/accept-invite?token=${encodeURIComponent(rawToken)}`;
       try {
         await transporter.sendMail({
           from: fromAddress,
           to: member.email,
+          bcc: superAdminEmail,
           subject: 'Verify and Join ReplyIQ',
           html: `
             <p>Hello ${member.name},</p>
@@ -339,8 +344,11 @@ router.patch('/team-members/:id', authMiddleware, async (req: AuthRequest, res: 
       return res.status(404).json({ error: 'Member not found' });
     }
 
-    if (data.role && requester.role !== 'ADMIN') {
+    if (data.role && requester.role !== 'ADMIN' && requester.role !== 'SUPER_ADMIN') {
       return res.status(403).json({ error: 'Only admins can change member role' });
+    }
+    if (data.role === 'SUPER_ADMIN' && requester.role !== 'SUPER_ADMIN') {
+      return res.status(403).json({ error: 'Only super admins can assign super admin role' });
     }
     if (data.role === 'ADMIN') {
       member.role = 'ADMIN';
@@ -366,15 +374,18 @@ router.patch('/team-members/:id', authMiddleware, async (req: AuthRequest, res: 
 router.delete('/team-members/:id', authMiddleware, async (req: AuthRequest, res: Response) => {
   try {
     const requester = await User.findById(req.user!.id);
-    if (!requester || requester.role !== 'ADMIN') {
+    if (!requester || (requester.role !== 'ADMIN' && requester.role !== 'SUPER_ADMIN')) {
       return res.status(403).json({ error: 'Only admins can delete members' });
     }
     const member = await User.findOne({ _id: req.params.id, organizationId: req.user!.organizationId });
     if (!member) {
       return res.status(404).json({ error: 'Member not found' });
     }
+    if (member.role === 'SUPER_ADMIN') {
+      return res.status(400).json({ error: 'Super admin account cannot be deleted' });
+    }
     if (member.role === 'ADMIN') {
-      const adminCount = await User.countDocuments({ organizationId: req.user!.organizationId, role: 'ADMIN' });
+      const adminCount = await User.countDocuments({ organizationId: req.user!.organizationId, role: { $in: ['ADMIN', 'SUPER_ADMIN'] } });
       if (adminCount <= 1) {
         return res.status(400).json({ error: 'At least one admin must remain' });
       }

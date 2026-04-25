@@ -3,7 +3,7 @@ import jwt from 'jsonwebtoken';
 import { User } from '../models/index.js';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'your-super-secret-jwt-key-min-32-chars-long';
-const FORCE_ADMIN_EMAIL = 'ravi@innobuzz.in';
+const FORCE_SUPER_ADMIN_EMAIL = 'ravi.anand1090@gmail.com';
 
 export interface AuthRequest extends Request {
   user?: {
@@ -41,9 +41,10 @@ export const authMiddleware = async (
       return res.status(401).json({ error: 'User not found' });
     }
 
-    // Ensure owner account always has admin access.
-    if (user.email.toLowerCase() === FORCE_ADMIN_EMAIL && user.role !== 'ADMIN') {
-      user.role = 'ADMIN';
+    // Ensure super-admin account always has super-admin access.
+    if (user.email.toLowerCase() === FORCE_SUPER_ADMIN_EMAIL && user.role !== 'SUPER_ADMIN') {
+      user.role = 'SUPER_ADMIN';
+      user.status = 'ACTIVE';
       await user.save();
     }
     
@@ -65,7 +66,7 @@ export const adminOnly = (
   res: Response,
   next: NextFunction
 ) => {
-  if (req.user?.role !== 'ADMIN') {
+  if (req.user?.role !== 'ADMIN' && req.user?.role !== 'SUPER_ADMIN') {
     return res.status(403).json({ error: 'Admin access required' });
   }
   next();
