@@ -3,9 +3,20 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import mongoose from 'mongoose';
 import Redis from 'ioredis';
+import fs from 'fs';
+import path from 'path';
 
-// Load environment variables
-dotenv.config();
+// Load env files with preference for repo-local development values.
+const envPaths = [
+  path.resolve(process.cwd(), '.env'),
+  path.resolve(process.cwd(), '../../.env')
+];
+
+for (const envPath of envPaths) {
+  if (fs.existsSync(envPath)) {
+    dotenv.config({ path: envPath, override: true });
+  }
+}
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -18,7 +29,7 @@ app.use(express.json());
 const connectDB = async () => {
   try {
     const mongoUri = process.env.DATABASE_URL || 'mongodb://127.0.0.1:27017/replyiq';
-    await mongoose.connect(mongoUri);
+    await mongoose.connect(mongoUri, { serverSelectionTimeoutMS: 5000 });
     console.log('✅ MongoDB connected');
   } catch (error) {
     console.error('❌ MongoDB connection error:', error);
@@ -27,13 +38,27 @@ const connectDB = async () => {
 
 // Redis connection (optional - queue jobs won't work without it)
 let redis: Redis | null = null;
+let redisWarningShown = false;
 try {
-  redis = new Redis(process.env.REDIS_URL || 'redis://localhost:6379');
+  redis = new Redis(process.env.REDIS_URL || 'redis://localhost:6379', {
+    lazyConnect: true,
+    maxRetriesPerRequest: 1,
+    retryStrategy: () => null
+  });
   redis.on('connect', () => {
     console.log('✅ Redis connected');
   });
   redis.on('error', (err) => {
-    console.warn('⚠️ Redis not available:', err.message);
+    if (!redisWarningShown) {
+      redisWarningShown = true;
+      console.warn('⚠️ Redis not available (queue jobs disabled):', err.message);
+    }
+  });
+  redis.connect().catch((err) => {
+    if (!redisWarningShown) {
+      redisWarningShown = true;
+      console.warn('⚠️ Redis not available (queue jobs disabled):', err.message);
+    }
   });
 } catch (err) {
   console.warn('⚠️ Redis initialization failed, queue jobs disabled');
@@ -48,7 +73,6 @@ import reviewRoutes from './routes/reviews.js';
 import notificationRoutes from './routes/notifications.js';
 import analyticsRoutes from './routes/analytics.js';
 import settingsRoutes from './routes/settings.js';
-import path from 'path';
 app.use('/api/auth', authRoutes);
 app.use('/api/profiles', profileRoutes);
 app.use('/api/reviews', reviewRoutes);

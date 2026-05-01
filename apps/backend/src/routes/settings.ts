@@ -5,6 +5,7 @@ import { authMiddleware, AuthRequest } from '../middleware/auth.js';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import nodemailer from 'nodemailer';
+import { clearDashboardSampleData, seedDashboardSampleData } from '../services/sampleData.js';
 
 const router = Router();
 
@@ -38,8 +39,8 @@ const updateMemberSchema = z.object({
   name: z.string().min(1).optional(),
   email: z.string().email().optional(),
   department: z.string().min(1).optional(),
-  role: z.enum(['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'MEMBER']).optional(),
-  status: z.enum(['ACTIVE', 'PENDING_APPROVAL', 'INVITED', 'DISABLED']).optional()
+  role: z.enum(['ADMIN', 'MANAGER', 'MEMBER']).optional(),
+  status: z.enum(['ACTIVE', 'INVITED', 'DISABLED']).optional()
 });
 
 const getEmailTransporter = () => {
@@ -63,6 +64,13 @@ const createInviteToken = () => {
   return { rawToken, hashedToken, expiresAt };
 };
 const getSuperAdminNotificationEmail = () => process.env.SUPER_ADMIN_NOTIFICATION_EMAIL || 'ravi.anand1090@gmail.com';
+const ensureAdmin = (req: AuthRequest, res: Response) => {
+  if (req.user?.role !== 'ADMIN') {
+    res.status(403).json({ error: 'Only admins can manage sample data' });
+    return false;
+  }
+  return true;
+};
 
 // Get organization settings
 router.get('/', authMiddleware, async (req: AuthRequest, res: Response) => {
@@ -344,11 +352,8 @@ router.patch('/team-members/:id', authMiddleware, async (req: AuthRequest, res: 
       return res.status(404).json({ error: 'Member not found' });
     }
 
-    if (data.role && requester.role !== 'ADMIN' && requester.role !== 'SUPER_ADMIN') {
+    if (data.role && requester.role !== 'ADMIN') {
       return res.status(403).json({ error: 'Only admins can change member role' });
-    }
-    if (data.role === 'SUPER_ADMIN' && requester.role !== 'SUPER_ADMIN') {
-      return res.status(403).json({ error: 'Only super admins can assign super admin role' });
     }
     if (data.role === 'ADMIN') {
       member.role = 'ADMIN';
@@ -374,18 +379,15 @@ router.patch('/team-members/:id', authMiddleware, async (req: AuthRequest, res: 
 router.delete('/team-members/:id', authMiddleware, async (req: AuthRequest, res: Response) => {
   try {
     const requester = await User.findById(req.user!.id);
-    if (!requester || (requester.role !== 'ADMIN' && requester.role !== 'SUPER_ADMIN')) {
+    if (!requester || requester.role !== 'ADMIN') {
       return res.status(403).json({ error: 'Only admins can delete members' });
     }
     const member = await User.findOne({ _id: req.params.id, organizationId: req.user!.organizationId });
     if (!member) {
       return res.status(404).json({ error: 'Member not found' });
     }
-    if (member.role === 'SUPER_ADMIN') {
-      return res.status(400).json({ error: 'Super admin account cannot be deleted' });
-    }
     if (member.role === 'ADMIN') {
-      const adminCount = await User.countDocuments({ organizationId: req.user!.organizationId, role: { $in: ['ADMIN', 'SUPER_ADMIN'] } });
+      const adminCount = await User.countDocuments({ organizationId: req.user!.organizationId, role: 'ADMIN' });
       if (adminCount <= 1) {
         return res.status(400).json({ error: 'At least one admin must remain' });
       }
@@ -395,6 +397,58 @@ router.delete('/team-members/:id', authMiddleware, async (req: AuthRequest, res:
   } catch (error) {
     console.error('Delete team member error:', error);
     res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// Seed sample data for dashboard preview
+router.post('/sample-data/seed', authMiddleware, async (req: AuthRequest, res: Response) => {
+  try {
+    if (!ensureAdmin(req, res)) return;
+    const currentUser = await User.findById(req.user!.id).select('name email organizationId');
+    if (!currentUser || !currentUser.organizationId) {
+      return res.status(404).json({ error: 'User or organization not found' });
+    }
+
+    const inserted = await seedDashboardSampleData({
+      organizationId: String(currentUser.organizationId),
+      userId: String(currentUser._id),
+      userName: currentUser.name,
+      userEmail: currentUser.email
+    });
+
+    res.json({
+      success: true,
+      message: 'Sample data added successfully',
+      inserted
+    });
+  } catch (error) {
+    console.error('Seed sample data error:', error);
+    res.status(500).json({ error: 'Unable to seed sample data' });
+  }
+});
+
+// Clear previously seeded sample data
+router.delete('/sample-data', authMiddleware, async (req: AuthRequest, res: Response) => {
+  try {
+    if (!ensureAdmin(req, res)) return;
+    const currentUser = await User.findById(req.user!.id).select('_id organizationId');
+    if (!currentUser || !currentUser.organizationId) {
+      return res.status(404).json({ error: 'User or organization not found' });
+    }
+
+    const deleted = await clearDashboardSampleData({
+      organizationId: String(currentUser.organizationId),
+      userId: String(currentUser._id)
+    });
+
+    res.json({
+      success: true,
+      message: 'Sample data cleared successfully',
+      deleted
+    });
+  } catch (error) {
+    console.error('Clear sample data error:', error);
+    res.status(500).json({ error: 'Unable to clear sample data' });
   }
 });
 

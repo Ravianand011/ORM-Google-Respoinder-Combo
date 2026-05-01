@@ -48,7 +48,9 @@ import {
   updateProfile,
   updateSettings,
   deleteProfile,
-  verifyMobileOtp
+  verifyMobileOtp,
+  seedSampleDashboardData,
+  clearSampleDashboardData
 } from './services/api';
 
 // ==================== AUTH ====================
@@ -1776,6 +1778,34 @@ function SettingsScreen({ onLogout: _onLogout, initialTab = 'gen' }: { onLogout:
     onError: (err: any) => toast.error(err?.response?.data?.error || 'Failed to change password')
   });
 
+  const seedSampleDataMutation = useMutation({
+    mutationFn: seedSampleDashboardData,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['profiles'] });
+      queryClient.invalidateQueries({ queryKey: ['reviews'] });
+      queryClient.invalidateQueries({ queryKey: ['analytics'] });
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      queryClient.invalidateQueries({ queryKey: ['settings'] });
+      queryClient.invalidateQueries({ queryKey: ['team-members'] });
+      toast.success('Sample dashboard data added');
+    },
+    onError: (err: any) => toast.error(err?.response?.data?.error || 'Unable to add sample data')
+  });
+
+  const clearSampleDataMutation = useMutation({
+    mutationFn: clearSampleDashboardData,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['profiles'] });
+      queryClient.invalidateQueries({ queryKey: ['reviews'] });
+      queryClient.invalidateQueries({ queryKey: ['analytics'] });
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      queryClient.invalidateQueries({ queryKey: ['settings'] });
+      queryClient.invalidateQueries({ queryKey: ['team-members'] });
+      toast.success('Sample dashboard data cleared');
+    },
+    onError: (err: any) => toast.error(err?.response?.data?.error || 'Unable to clear sample data')
+  });
+
   const tabs = [
     { id: 'profile', label: 'My Profile' },
     { id: 'gen', label: 'General' },
@@ -1947,6 +1977,35 @@ function SettingsScreen({ onLogout: _onLogout, initialTab = 'gen' }: { onLogout:
                 <Toggle on={autoSync} onChange={setAutoSync} />
               </div>
               <button onClick={handleSave} style={{ ...primaryBtnStyle, marginTop: 16 }}>Save Changes</button>
+            </div>
+
+            <div style={sectionStyle}>
+              <div style={sectionTitleStyle}>Sample Dashboard Data</div>
+              <div style={sectionDescStyle}>
+                Add demo profiles/reviews to quickly preview the dashboard. You can clear this sample data any time.
+              </div>
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                <button
+                  onClick={() => seedSampleDataMutation.mutate()}
+                  style={primaryBtnStyle}
+                  disabled={seedSampleDataMutation.isPending || clearSampleDataMutation.isPending}
+                >
+                  {seedSampleDataMutation.isPending ? 'Adding sample data...' : 'Add Sample Data'}
+                </button>
+                <button
+                  onClick={() => {
+                    const shouldClear = window.confirm(
+                      'Clear all sample dashboard data? This removes sample profiles, reviews, notifications, and demo members.'
+                    );
+                    if (!shouldClear) return;
+                    clearSampleDataMutation.mutate();
+                  }}
+                  style={ghostBtnStyle}
+                  disabled={seedSampleDataMutation.isPending || clearSampleDataMutation.isPending}
+                >
+                  {clearSampleDataMutation.isPending ? 'Clearing sample data...' : 'Clear Sample Data'}
+                </button>
+              </div>
             </div>
           </>
         )}

@@ -199,3 +199,13 @@ export const resendTeamInvite = async (id: string) => {
   const res = await api.post(`/settings/team-members/${id}/resend-invite`);
   return res.data;
 };
+
+export const seedSampleDashboardData = async () => {
+  const res = await api.post('/settings/sample-data/seed');
+  return res.data;
+};
+
+export const clearSampleDashboardData = async () => {
+  const res = await api.delete('/settings/sample-data');
+  return res.data;
+};
